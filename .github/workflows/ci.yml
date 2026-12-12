@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    name: Build Universal CoreMIDI Driver (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and verify Universal plugin, tools, and XMLs
+        run: make check
+
+      - name: Verify Universal binary architectures
+        run: |
+          lipo -info build/HerculesDJControlMP3.plugin/Contents/MacOS/HerculesDJControlMP3 | grep -q "arm64"
+          lipo -info build/HerculesDJControlMP3.plugin/Contents/MacOS/HerculesDJControlMP3 | grep -q "x86_64"
+          lipo -info build/inspect_midi | grep -q "arm64"
+          lipo -info build/inspect_midi | grep -q "x86_64"
+          lipo -info build/test_leds | grep -q "arm64"
+          lipo -info build/test_leds | grep -q "x86_64"

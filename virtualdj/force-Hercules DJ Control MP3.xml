@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<device name="HERCULES_DJCONTROL_MP3"
+        author="M0NST3RKILL"
+        description="Hercules DJ Control MP3 (Mk1)"
+        type="MIDI"
+        decks="2"
+        drivername="DJ Control MP3"
+        macdrivername="DJ Control MP3"
+        macdrivernameout="DJ Control MP3"
+        macportname="Port 1"
+        macportnameout="Port 1"
+        version="850">
+
+  <!-- ===================== MASTER / MIXER ===================== -->
+  <slider cc="0x31" name="CROSSFADER" channel="0" />
+  <slider cc="0x38" name="JOYSTICK_X" channel="0" />
+  <slider cc="0x39" name="JOYSTICK_Y" channel="0" />
+
+  <!-- ===================== DECK 1 INPUTS ====================== -->
+  <button cc="0x08" name="PLAY" deck="1" channel="0" />
+  <button cc="0x09" name="CUE" deck="1" channel="0" />
+  <button cc="0x0A" name="SYNC" deck="1" channel="0" />
+  <button cc="0x0B" name="TRACK_PREV" deck="1" channel="0" />
+  <button cc="0x0C" name="TRACK_NEXT" deck="1" channel="0" />
+  <button cc="0x07" name="MODE_SELECT" deck="1" channel="0" />
+  <button cc="0x0F" name="BTN_1" deck="1" channel="0" />
+  <button cc="0x0E" name="BTN_2" deck="1" channel="0" />
+  <button cc="0x0D" name="BTN_3" deck="1" channel="0" />
+  <button cc="0x13" name="PITCH_BEND_UP" deck="1" channel="0" />
+  <button cc="0x14" name="PITCH_BEND_DOWN" deck="1" channel="0" />
+  <button cc="0x15" name="PFL" deck="1" channel="0" />
+  <button cc="0x16" name="MASTER_TEMPO" deck="1" channel="0" />
+  <button cc="0x1B" name="LOAD" deck="1" channel="0" />
+
+  <slider cc="0x32" name="VOLUME" deck="1" channel="0" />
+  <slider cc="0x2E" name="EQ_LOW" deck="1" channel="0" />
+  <slider cc="0x2F" name="EQ_MID" deck="1" channel="0" />
+  <slider cc="0x30" name="EQ_HIGH" deck="1" channel="0" />
+
+  <encoder cc="0x34" zero="0x00" name="PITCH" deck="1" channel="0" />
+  <jog     cc="0x36" zero="0x00" full="128" name="JOG" deck="1" channel="0" />
+
+  <!-- ===================== DECK 2 INPUTS ====================== -->
+  <button cc="0x02" name="PLAY" deck="2" channel="0" />
+  <button cc="0x03" name="CUE" deck="2" channel="0" />
+  <button cc="0x04" name="SYNC" deck="2" channel="0" />
+  <button cc="0x05" name="TRACK_PREV" deck="2" channel="0" />
+  <button cc="0x06" name="TRACK_NEXT" deck="2" channel="0" />
+  <button cc="0x01" name="MODE_SELECT" deck="2" channel="0" />
+  <button cc="0x10" name="BTN_1" deck="2" channel="0" />
+  <button cc="0x11" name="BTN_2" deck="2" channel="0" />
+  <button cc="0x12" name="BTN_3" deck="2" channel="0" />
+  <button cc="0x17" name="PITCH_BEND_UP" deck="2" channel="0" />
+  <button cc="0x18" name="PITCH_BEND_DOWN" deck="2" channel="0" />
+  <button cc="0x19" name="PFL" deck="2" channel="0" />
+  <button cc="0x1A" name="MASTER_TEMPO" deck="2" channel="0" />
+  <button cc="0x1C" name="LOAD" deck="2" channel="0" />
+
+  <slider cc="0x33" name="VOLUME" deck="2" channel="0" />
+  <slider cc="0x2B" name="EQ_LOW" deck="2" channel="0" />
+  <slider cc="0x2C" name="EQ_MID" deck="2" channel="0" />
+  <slider cc="0x2D" name="EQ_HIGH" deck="2" channel="0" />
+
+  <encoder cc="0x35" zero="0x00" name="PITCH" deck="2" channel="0" />
+  <jog     cc="0x37" zero="0x00" full="128" name="JOG" deck="2" channel="0" />
+
+  <!-- ===================== DECK 1 LEDS (8) ==================== -->
+  <led cc="0x08" value="0x7F" zero="0x00" name="LED_PLAY"         default="PLAY"         deck="1" channel="0" />
+  <led cc="0x09" value="0x7F" zero="0x00" name="LED_CUE"          default="CUE"          deck="1" channel="0" />
+  <led cc="0x0A" value="0x7F" zero="0x00" name="LED_SYNC"         default="SYNC"         deck="1" channel="0" />
+  <led cc="0x16" value="0x7F" zero="0x00" name="LED_MASTER_TEMPO" default="MASTER_TEMPO" deck="1" channel="0" />
+  <led cc="0x7E" value="0x7F" zero="0x00" name="LED_PFL"          default="PFL"          deck="1" channel="0" />
+  <led cc="0x0F" value="0x7F" zero="0x00" name="LED_MODE_FX"                             deck="1" channel="0" />
+  <led cc="0x0E" value="0x7F" zero="0x00" name="LED_MODE_CUE"                            deck="1" channel="0" />
+  <led cc="0x0D" value="0x7F" zero="0x00" name="LED_MODE_LOOP"                           deck="1" channel="0" />
+
+  <!-- ===================== DECK 2 LEDS (8) ==================== -->
+  <led cc="0x02" value="0x7F" zero="0x00" name="LED_PLAY"         default="PLAY"         deck="2" channel="0" />
+  <led cc="0x03" value="0x7F" zero="0x00" name="LED_CUE"          default="CUE"          deck="2" channel="0" />
+  <led cc="0x04" value="0x7F" zero="0x00" name="LED_SYNC"         default="SYNC"         deck="2" channel="0" />
+  <led cc="0x1A" value="0x7F" zero="0x00" name="LED_MASTER_TEMPO" default="MASTER_TEMPO" deck="2" channel="0" />
+  <led cc="0x7D" value="0x7F" zero="0x00" name="LED_PFL"          default="PFL"          deck="2" channel="0" />
+  <led cc="0x10" value="0x7F" zero="0x00" name="LED_MODE_FX"                             deck="2" channel="0" />
+  <led cc="0x11" value="0x7F" zero="0x00" name="LED_MODE_CUE"                            deck="2" channel="0" />
+  <led cc="0x12" value="0x7F" zero="0x00" name="LED_MODE_LOOP"                           deck="2" channel="0" />
+
+</device>

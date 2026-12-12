@@ -1,0 +1,14 @@
+# Build outputs & release archives
+build/
+*.o
+*.dSYM/
+
+# macOS Finder metadata
+.DS_Store
+._*
+
+# Editor / IDE files
+.vscode/
+.idea/
+*.swp
+*~

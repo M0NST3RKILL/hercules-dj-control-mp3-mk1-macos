@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper device="HERCULES_DJCONTROL_MP3" author="M0NST3RKILL" description="Hercules DJ Control MP3 (Mk1) Default Mapping with Full LEDs" version="850">
+
+  <!-- Initialize both decks into FX mode (0 = FX, 1 = Hot Cue, 2 = Loop) -->
+  <map value="ONINIT" action="deck 1 set 'hmp3_mode' 0 &amp; deck 2 set 'hmp3_mode' 0" />
+
+  <!-- ===================== MASTER / MIXER ===================== -->
+  <map value="CROSSFADER" action="crossfader" />
+  <map value="JOYSTICK_Y" action="param_greater 0.65 ? browser_scroll +1 : param_smaller 0.35 ? browser_scroll -1 : nothing" />
+  <map value="JOYSTICK_X" action="param_greater 0.80 ? browser_window 'folders' : param_smaller 0.20 ? browser_window 'songs' : nothing" />
+
+  <!-- ===================== TRANSPORT ========================== -->
+  <map value="PLAY"       action="play_pause" />
+  <map value="CUE"        action="cue_stop" />
+  <map value="SYNC"       action="sync" />
+  <map value="TRACK_PREV" action="seek -4" />
+  <map value="TRACK_NEXT" action="seek +4" />
+  <map value="LOAD"       action="load" />
+
+  <!-- ===================== MIXER / EQ / PFL =================== -->
+  <map value="VOLUME"       action="level" />
+  <map value="EQ_LOW"       action="eq_low" />
+  <map value="EQ_MID"       action="eq_mid" />
+  <map value="EQ_HIGH"      action="eq_high" />
+  <map value="PFL"          action="pfl" />
+  <map value="MASTER_TEMPO" action="key_lock" />
+
+  <!-- ===================== PITCH & JOG ======================== -->
+  <map value="PITCH"           action="param_greater 0 ? pitch +0.2% : pitch -0.2%" />
+  <map value="PITCH_BEND_UP"   action="pitch_bend +3%" />
+  <map value="PITCH_BEND_DOWN" action="pitch_bend -3%" />
+  <map value="JOG"             action="jog" />
+
+  <!-- ===================== 3-LAYER MODE (FX / CUE / LOOP) ===== -->
+  <map value="MODE_SELECT" action="cycle 'hmp3_mode' 3" />
+
+  <map value="BTN_1" action="var 'hmp3_mode' 0 ? effect_active 1 : var 'hmp3_mode' 1 ? hot_cue 1 : loop_half" />
+  <map value="BTN_2" action="var 'hmp3_mode' 0 ? effect_active 2 : var 'hmp3_mode' 1 ? hot_cue 2 : loop" />
+  <map value="BTN_3" action="var 'hmp3_mode' 0 ? effect_active 3 : var 'hmp3_mode' 1 ? hot_cue 3 : loop_double" />
+
+  <!-- ===================== ALL 16 LED FEEDBACKS =============== -->
+  <map value="LED_PLAY"         action="play" />
+  <map value="LED_CUE"          action="cue_button" />
+  <map value="LED_SYNC"         action="sync" />
+  <map value="LED_MASTER_TEMPO" action="key_lock" />
+  <map value="LED_PFL"          action="pfl" />
+  <map value="LED_MODE_FX"      action="var 'hmp3_mode' 0" />
+  <map value="LED_MODE_CUE"     action="var 'hmp3_mode' 1" />
+  <map value="LED_MODE_LOOP"    action="var 'hmp3_mode' 2" />
+
+</mapper>
