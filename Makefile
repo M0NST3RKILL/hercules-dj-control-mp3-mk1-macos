@@ -1,6 +1,6 @@
 BUNDLE_NAME = HerculesDJControlMP3.plugin
 EXEC_NAME   = HerculesDJControlMP3
-VERSION    ?= 1.0.0
+VERSION    ?= 1.0.1
 DIST_NAME   = hercules-dj-control-mp3-mk1-macos-v$(VERSION)
 
 BUILD_DIR   = build

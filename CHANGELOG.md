@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.1] - 2026-12-13
+
+### Added
+- `cleanup-legacy-driver.sh` utility (with `--dry-run` and `--yes` options) to safely audit and remove leftovers from Hercules's broken legacy `DJSeries` macOS installer (`hdjsd`, `hdjsd.plist`, `hdjsMIDI.plugin`, `hdjsapi`/`hosapi` frameworks, and `com.hercules.pkg.dj*` receipts) without touching this driver.
+- Shell script syntax verification (`bash -n`) in GitHub Actions CI.
+- `.github/FUNDING.yml` and Ko-fi support link in `README.md`.
+
+### Changed
+- Release archives (`make dist`) now include `cleanup-legacy-driver.sh`, `docs/PROTOCOL.md`, and `CHANGELOG.md`.
+
 ## [1.0.0] - 2026-12-13
 
 ### Added

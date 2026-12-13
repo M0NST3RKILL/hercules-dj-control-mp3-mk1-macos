@@ -440,7 +440,7 @@ void HerculesMP3Driver::ApplyDeviceProperties(MIDIDeviceRef device, MIDIEntityRe
         MIDIObjectSetStringProperty(device, kMIDIPropertyManufacturer, CFSTR("Hercules"));
         MIDIObjectSetStringProperty(device, kMIDIPropertyModel, CFSTR("DJ Control MP3"));
         MIDIObjectSetIntegerProperty(device, CFSTR("USBVendorProduct"), kHerculesUSBVendorProduct);
-        MIDIObjectSetIntegerProperty(device, kMIDIPropertyDriverVersion, 100);
+        MIDIObjectSetIntegerProperty(device, kMIDIPropertyDriverVersion, 101);
         MIDIObjectSetIntegerProperty(device, kMIDIPropertyOffline, online ? 0 : 1);
 
         SInt32 existingUID = 0;
