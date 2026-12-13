@@ -3,6 +3,7 @@
 [![CI](https://github.com/M0NST3RKILL/hercules-dj-control-mp3-mk1-macos/actions/workflows/ci.yml/badge.svg)](https://github.com/M0NST3RKILL/hercules-dj-control-mp3-mk1-macos/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![macOS 12+](https://img.shields.io/badge/macOS-12%2B%20(arm64%20%2F%20x86__64)-black.svg)](#requirements)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/kukukhgun)
 
 A lightweight, native Universal (`arm64` + `x86_64`) macOS **CoreMIDI Driver Plug-In** (`HerculesDJControlMP3.plugin`) for the original 2005 **Hercules DJ Control MP3 (Mk1)** (`USB VID 0x06F8`, `PID 0xD001` / `0xD000`).
 
@@ -137,6 +138,14 @@ Full USB HID byte offsets, MIDI Control Change mappings, relative encoder encodi
 ## Contributing
 
 Contributions, bug reports, and testing feedback (especially on Intel Macs, djay Pro, and Mixxx) are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+## Support
+
+This driver is free and open source. If it brought your Hercules DJ Control MP3 (Mk1) back to life on modern macOS, you can buy me a coffee:
+
+**[ko-fi.com/kukukhgun](https://ko-fi.com/kukukhgun)**
 
 ---
 
