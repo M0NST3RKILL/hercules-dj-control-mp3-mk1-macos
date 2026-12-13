@@ -14,6 +14,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check shell script syntax
+        run: bash -n install.sh uninstall.sh cleanup-legacy-driver.sh
+
       - name: Build and verify Universal plugin, tools, and XMLs
         run: make check
 

@@ -115,7 +115,11 @@ log stream --info --predicate 'subsystem == "io.github.m0nst3rkill.hercules-djco
   killall MIDIServer
   ```
 - **VirtualDJ shows `SIMPLE_MIDI_0_0` instead of `Hercules DJ Control MP3 (Mk1)`**: Ensure the VirtualDJ XMLs are installed by running `./install.sh --with-vdj` (or `make install-vdj`) and restarting VirtualDJ.
-- **Uninstalling legacy Hercules drivers**: If you previously installed Hercules's old macOS package, remove any old Hercules `.plugin` bundles from `/Library/Audio/MIDI Drivers/` and `~/Library/Audio/MIDI Drivers/` to avoid conflicts.
+- **Migrating from Hercules's legacy macOS `DJSeries` driver**: Hercules's old `.pkg` installer leaves behind a root-owned `hdjsd` daemon (~217 MB in `/var/hercules`), `/Library/LaunchDaemons/hdjsd.plist`, `/Library/Audio/MIDI Drivers/hdjsMIDI.plugin`, `/Library/Frameworks/{hdjsapi,hosapi}.framework`, and an installer receipt even after deleting `/Applications/DJHERCULESMIX`. Use the included cleanup script to preview and remove all legacy remnants safely (it never touches this open-source driver):
+  ```bash
+  ./cleanup-legacy-driver.sh --dry-run   # Preview what would be removed
+  ./cleanup-legacy-driver.sh             # Remove legacy driver remnants (asks for confirmation + sudo)
+  ```
 
 ---
 

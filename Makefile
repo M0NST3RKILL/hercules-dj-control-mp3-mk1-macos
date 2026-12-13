@@ -70,8 +70,8 @@ dist: check
 	cp "virtualdj/force-Hercules DJ Control MP3.xml" "$(DIST_DIR)/virtualdj/"
 	cp "virtualdj/Hercules DJ Control MP3 - Default.xml" "$(DIST_DIR)/virtualdj/"
 	cp "docs/PROTOCOL.md" "$(DIST_DIR)/docs/"
-	cp install.sh uninstall.sh README.md LICENSE CHANGELOG.md "$(DIST_DIR)/"
-	chmod +x "$(DIST_DIR)/install.sh" "$(DIST_DIR)/uninstall.sh"
+	cp install.sh uninstall.sh cleanup-legacy-driver.sh README.md LICENSE CHANGELOG.md "$(DIST_DIR)/"
+	chmod +x "$(DIST_DIR)/install.sh" "$(DIST_DIR)/uninstall.sh" "$(DIST_DIR)/cleanup-legacy-driver.sh"
 	cd "$(BUILD_DIR)/dist" && ditto -c -k --sequesterRsrc --keepParent "$(DIST_NAME)" "$(DIST_NAME).zip"
 	@echo "Packaged: $(DIST_ZIP)"
 
