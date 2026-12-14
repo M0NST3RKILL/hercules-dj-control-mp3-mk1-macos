@@ -9,6 +9,7 @@ APP_NAME="Hercules DJ Control Panel.app"
 APP_INSTALL_DIR="$HOME/Applications"
 INSTALL_DIR="$HOME/Library/Audio/MIDI Drivers"
 VDJ_DIR="$HOME/Library/Application Support/VirtualDJ"
+DJAY_DIR="$HOME/Music/djay/MIDI Mappings"
 FORCE_VDJ=0
 
 for arg in "$@"; do
@@ -73,6 +74,13 @@ if [ "$FORCE_VDJ" -eq 1 ] || [ -d "$VDJ_DIR" ]; then
 else
   echo "Note: VirtualDJ folder not found ($VDJ_DIR)."
   echo "      Run './install.sh --with-vdj' if you plan to use VirtualDJ."
+fi
+
+if [ -d "$SCRIPT_DIR/djay" ] && { [ -d "$HOME/Music/djay" ] || [ -d "/Applications/djay Pro.app" ]; }; then
+  mkdir -p "$DJAY_DIR"
+  cp "$SCRIPT_DIR/djay/Hercules DJ Control MP3.djayMidiMapping" "$DJAY_DIR/"
+  rm -f "$DJAY_DIR/Hercules DJ Control MP3 (Cue-Loop Layers).djayMidiMapping"
+  echo "Installed djay Pro MIDI mapping into $DJAY_DIR"
 fi
 
 killall MIDIServer 2>/dev/null || true

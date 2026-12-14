@@ -69,8 +69,8 @@ This document describes the USB HID report layout and official Hercules MIDI Con
 | 15 | Deck 2 | Pitch Encoder | `0x35` / 53 | 7-bit 2's complement (`0x01` = +1, `0x7F` = -1) |
 | 16 | Deck 1 | Jog Wheel | `0x36` / 54 | 7-bit 2's complement (`0x01` = +1, `0x7F` = -1) |
 | 17 | Deck 2 | Jog Wheel | `0x37` / 55 | 7-bit 2's complement (`0x01` = +1, `0x7F` = -1) |
-| 19 | Master | Joystick X | `0x38` / 56 | `0..127` (deadzone around center 64) |
-| 20 | Master | Joystick Y | `0x39` / 57 | `0..127` (deadzone around center 64) |
+| 18 | Master | Joystick X | `0x38` / 56 | `0..127` (HID Usage `0x37` Dial, deadzone around center 64) |
+| 19 | Master | Joystick Y | `0x39` / 57 | `0..127` (HID Usage `0x38` Wheel, deadzone around center 64) |
 
 ---
 
@@ -115,10 +115,13 @@ The optional **Hercules DJ Control Panel** app (`panel/ControlPanel.mm`) turns t
    ```
    F0 7D 48 44 4A 01 <mode> [<flags>] F7   7D = non-commercial manufacturer ID, "HDJ", cmd 01 = set state
    <mode>:  00 = Off, 01 = Mouse, 02 = Library
-   <flags>: bit 0 = Cue / Loop layers (optional byte, defaults to 0)
+   <flags>: bit 1 (0x02) = panel injects pointer/clicks via CGEventPost
    ```
 
-2. **Driver → panel**: while a heartbeat has been seen within the last 3 s and the mode is not Off, the controls below are re-emitted on **MIDI channel 16** (`0xBF`) *instead of* channel 1 (`0xB0`), so the DJ software never sees them:
+2. **Hardware USB HID Mouse interface (Interface 1, UsagePage `0x01`, Usage `0x02`)**:
+   The controller exposes a second USB HID interface that sends native OS mouse movement and left/right clicks whenever the mini-joystick or LOAD A/B buttons are used. On modern macOS, `AppleUserHIDEventDriver` (DriverKit) does not yield to unprivileged `kIOHIDOptionsTypeSeizeDevice`, so the Control Panel opens Interface 1 on a `QOS_CLASS_USER_INTERACTIVE` queue to correlate raw 3-byte hardware mouse reports (with CoreMIDI fallback) and drops matching Hercules mouse events in a `CGEventTap` (`kCGHIDEventTap`, requiring Accessibility permission) during Off, Library, and Software-Mouse modes. Real trackpads and mice pass through untouched.
+
+3. **Driver → panel**: while a heartbeat has been seen within the last 3 s and the mode is not Off, the controls below are re-emitted on **MIDI channel 16** (`0xBF`) *instead of* channel 1 (`0xB0`), so the DJ software never sees them:
 
    | Control | CC | Routed to panel in |
    | --- | --- | --- |
@@ -127,21 +130,8 @@ The optional **Hercules DJ Control Panel** app (`panel/ControlPanel.mm`) turns t
 
    Values are identical to the channel-1 versions (`0x7F` / `0x00` for buttons, `0..127` with centre `64` for the joystick).
 
-3. **Fallback**: if no heartbeat arrives for 3 s (panel quit, crashed, or never started) the driver behaves as **Off** and sends everything on channel 1 exactly as documented above.
+4. **Fallback**: if no heartbeat arrives for 3 s (panel quit, crashed, or never started) the driver behaves as **Off** and sends everything on channel 1.
 
-Panel behaviour: Mouse mode converts joystick deflection to pointer velocity (`CGEventPost`, with drag and double-click support; LOAD 1 = left button, LOAD 2 = right button). Library mode sends arrow keys (down/up/right/left) for the dominant axis past a 40 % deflection threshold, with auto-repeat that speeds up as the stick is pushed further. Both need the macOS Accessibility permission.
+### Native FX / Cue / Loop layers in djay Pro
 
-### Cue / Loop layers (optional)
-
-The three buttons under each deck's FX / CUE / LOOP LEDs always send the same CCs (`0x0F` / `0x0E` / `0x0D` on Deck 1, `0x10` / `0x11` / `0x12` on Deck 2) and **Mode Select** only reports a press — the *layer* lives in the host. VirtualDJ's mapper (`hmp3_mode`) and Mixxx's script track it themselves, but djay Pro's built-in mapping binds the three buttons to FX 1, FX 2 and Censor, so Cue and Loop can never be reached there.
-
-When the panel sets flag bit 0, the driver tracks the layer per deck: **Mode Select** cycles FX → Cue → Loop (the matching mode LED follows), the FX layer sends the normal CCs, and the Cue / Loop layers send buttons 1-3 as extra channel-1 CCs:
-
-| Deck | Layer | Button 1 | Button 2 | Button 3 |
-| --- | --- | --- | --- | --- |
-| Deck 1 | Cue | `0x40` | `0x41` | `0x42` |
-| Deck 1 | Loop | `0x43` | `0x44` | `0x45` |
-| Deck 2 | Cue | `0x48` | `0x49` | `0x4A` |
-| Deck 2 | Loop | `0x4B` | `0x4C` | `0x4D` |
-
-`djay/Hercules DJ Control MP3 (Cue-Loop Layers).djayMidiMapping` is djay Pro's built-in mapping plus these CCs (Cue layer → hot cues 1-3, Loop layer → loop halve / loop on-off / loop double). `tools/make_djay_mapping.py` regenerates it from the installed djay Pro. The layer engine, like the joystick routing, falls back to off when the panel heartbeat stops.
+The controller's three buttons per deck always send the standard CCs (`0x0F` / `0x0E` / `0x0D` on Deck 1, `0x10` / `0x11` / `0x12` on Deck 2) and **Mode Select** sends `0x07` (Deck 1) / `0x01` (Deck 2). Just like VirtualDJ's mapper (`hmp3_mode`), `djay/Hercules DJ Control MP3.djayMidiMapping` removes the legacy `customClassName = HerculesMk2` processor (which swallowed Mode Select and hardcoded Cue/Loop behind the scenes) and handles all three layers natively inside djay Pro using `application.modifierValue` (`modifier1` / `modifier2`), `turntableN.padMode*`, conditional bindings, and `modifierState.modifier1/2` LED outputs — no driver switch or Control Panel checkbox is required. `tools/make_djay_mapping.py` regenerates it from the installed djay Pro.

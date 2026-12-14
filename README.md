@@ -73,6 +73,7 @@ If you haven't launched VirtualDJ on this Mac yet (so `~/Library/Application Sup
 - **CoreMIDI Driver**: `~/Library/Audio/MIDI Drivers/HerculesDJControlMP3.plugin`
 - **VirtualDJ Device Definition**: `~/Library/Application Support/VirtualDJ/Devices/force-Hercules DJ Control MP3.xml`
 - **VirtualDJ Default Mapper**: `~/Library/Application Support/VirtualDJ/Mappers/Hercules DJ Control MP3 - Default.xml`
+- **djay Pro Native MIDI Mapping**: `~/Music/djay/MIDI Mappings/Hercules DJ Control MP3.djayMidiMapping`
 - **Control Panel app**: `~/Applications/Hercules DJ Control Panel.app`
 
 ---
@@ -87,7 +88,8 @@ If you haven't launched VirtualDJ on this Mac yet (so `~/Library/Application Sup
 
 ### djay Pro
 1. Plug in your controller and launch **djay Pro**.
-2. Check **Settings → MIDI Devices** — it should appear as **Hercules DJ Control MP3** using djay Pro's built-in mapping.
+2. Open **Settings → MIDI Devices → Hercules DJ Control MP3** and select the installed **Hercules DJ Control MP3** mapping (installed automatically into `~/Music/djay/MIDI Mappings/` by `./install.sh`).
+3. **Mode Select** natively switches each deck independently between **FX** (FX 1–3), **Cue** (Hot Cues 1–3), and **Loop** (Loop Half / On-Off / Double), updating both djay Pro's pad mode panel and the controller's FX / Cue / Loop LEDs — no Control Panel switch required.
 
 > **Tip:** Make sure no other HID utility (such as Mixxx's direct HID mode or custom Python HID scripts) is holding the controller at the same time.
 
@@ -105,21 +107,12 @@ Open **Hercules DJ Control Panel** from `~/Applications` (it lives in the menu b
 
 Notes:
 
-- **Accessibility permission** — to move the pointer or press keys, macOS requires you to allow the panel under **System Settings → Privacy & Security → Accessibility**. The panel shows the current status and has a button that takes you there. Because releases are ad-hoc signed, macOS may ask you to allow the panel again after you update it (remove the old entry, then re-add it).
+- **Hardware USB Mouse Suppression** — the Hercules DJ Control MP3 (Mk1) also exposes a built-in hardware USB mouse interface on the same mini-joystick and LOAD A/B buttons. With **Accessibility** allowed for **Hercules DJ Control Panel** (under **System Settings → Privacy & Security → Accessibility**), the panel automatically filters out the controller's hardware USB mouse moves and clicks in **Off**, **Library**, and software **Mouse** modes while leaving your Mac's trackpad/mouse untouched. (Because releases are ad-hoc signed, if you already allowed an older build, remove it from Accessibility and re-add the updated app.)
+- **Accessibility permission** — **Mouse** mode works out of the box using the controller's built-in hardware USB mouse; granting Accessibility permission under **System Settings → Privacy & Security → Accessibility** switches Mouse mode to smooth software pointer control (enabling **Pointer speed** and **Invert joystick up / down**) and is required for **Library** mode arrow keys. Because releases are ad-hoc signed, macOS may ask you to allow the panel again after you update it (remove the old entry, then re-add it).
 - **Library mode** sends arrow keys to whichever app is in front, so click the song library in djay Pro / VirtualDJ once so it has keyboard focus. Use **Invert joystick up / down** if your stick feels backwards.
-- While the panel is running in Mouse or Library mode, the driver withholds the joystick (and, in Mouse mode, the LOAD buttons) from the DJ software, so you never get a double action. If you quit the panel (or it crashes) the driver switches back to **Off** by itself within ~3 seconds.
+- While the panel is running in Mouse or Library mode, the driver withholds the joystick (and, in Mouse mode, the LOAD buttons) from the DJ software, so you never get a double action. If you quit the panel (or it crashes) the driver switches back to **Off** automatically within ~3 seconds.
 - The panel can also start automatically at login (tick **Start Control Panel at login**, macOS 13+) and remembers your mode and speeds.
 - A **Live monitor** in the window shows the joystick position and LOAD buttons, which is handy to check your controller is alive.
-
-### Cue / Loop layers in djay Pro
-
-The controller's three buttons per deck always send the same codes whichever mode LED is lit, and djay Pro's built-in mapping binds them to **FX 1, FX 2 and Censor** — so Cue and Loop can't be reached there (VirtualDJ's mapper, included here, handles the layers itself). To get hot cues and loops in djay Pro:
-
-1. In the Control Panel, tick **Cue / Loop layers**.
-2. In djay Pro open **Settings → MIDI**, pick the Hercules DJ Control MP3 and **import** `djay/Hercules DJ Control MP3 (Cue-Loop Layers).djayMidiMapping` (it's in the release zip and in this repo), then select it as the mapping.
-3. **Mode Select** now cycles each deck **FX → Cue → Loop** (the mode LED follows): in **Cue** the three buttons trigger **hot cues 1 / 2 / 3**; in **Loop** they are **loop halve / loop on-off / loop double**. FX is unchanged.
-
-Leave the option off for VirtualDJ and Mixxx.
 
 Details of how the driver and the panel talk to each other are in [docs/PROTOCOL.md](docs/PROTOCOL.md#control-panel-protocol).
 

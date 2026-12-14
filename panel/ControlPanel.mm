@@ -21,16 +21,30 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreMIDI/CoreMIDI.h>
+#import <IOKit/hid/IOHIDLib.h>
 #import <ServiceManagement/ServiceManagement.h>
+#import <os/log.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <ctime>
 
+static const uint16_t kHerculesVendorID    = 0x06F8;
+static const uint16_t kHerculesMP3Mk1PID   = 0xD001;
+static const uint16_t kHerculesMP3Mk1AltPID = 0xD000;
 static const SInt32 kUSBVendorProduct = 0x06F8D001;
 static const uint8_t kCCLoadDeck1 = 0x1B;
 static const uint8_t kCCLoadDeck2 = 0x1C;
 static const uint8_t kCCJoystickX = 0x38;
 static const uint8_t kCCJoystickY = 0x39;
+static const uint8_t kPanelFlagSoftwareMouse = 0x02;
+static const int64_t kPanelInjectedEventTag  = 0x48444A31; // "HDJ1" — marks events posted by InputInjector
+
+static os_log_t PanelLog() {
+    static os_log_t log = os_log_create("io.github.m0nst3rkill.hercules-djcontrol-mp3", "panel");
+    return log;
+}
 
 typedef NS_ENUM(NSInteger, PanelMode) {
     PanelModeOff = 0,
@@ -42,7 +56,6 @@ static NSString* const kDefMode       = @"mode";
 static NSString* const kDefMouseSpeed = @"mouseSpeed";
 static NSString* const kDefLibSpeed   = @"libraryRepeatSpeed";
 static NSString* const kDefInvertY    = @"invertY";
-static NSString* const kDefLayers     = @"cueLoopLayers";
 
 #pragma mark - Pointer / keyboard injection
 
@@ -68,6 +81,7 @@ static NSString* const kDefLayers     = @"cueLoopLayers";
 - (instancetype)init {
     if ((self = [super init])) {
         _src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+        if (_src) CGEventSourceSetLocalEventsSuppressionInterval(_src, 0.0);
     }
     return self;
 }
@@ -105,7 +119,8 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
         else                                              { nx = _px; ny = _py; }
         target = CGPointMake(nx, ny);
     }
-    int idx = (int)std::round(nx - _px), idy = (int)std::round(ny - _py);
+    int idx = (int)std::round(nx) - (int)std::round(_px);
+    int idy = (int)std::round(ny) - (int)std::round(_py);
     _px = nx; _py = ny;
 
     CGEventType type = kCGEventMouseMoved;
@@ -115,6 +130,7 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
 
     CGEventRef ev = CGEventCreateMouseEvent(_src, type, target, button);
     if (!ev) return;
+    CGEventSetIntegerValueField(ev, kCGEventSourceUserData, kPanelInjectedEventTag);
     CGEventSetIntegerValueField(ev, kCGMouseEventDeltaX, idx);
     CGEventSetIntegerValueField(ev, kCGMouseEventDeltaY, idy);
     CGEventPost(kCGHIDEventTap, ev);
@@ -147,6 +163,7 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
 
     CGEventRef ev = CGEventCreateMouseEvent(_src, type, p, btn);
     if (!ev) return;
+    CGEventSetIntegerValueField(ev, kCGEventSourceUserData, kPanelInjectedEventTag);
     CGEventSetIntegerValueField(ev, kCGMouseEventClickState, std::max(1, _clickCount[which]));
     CGEventPost(kCGHIDEventTap, ev);
     CFRelease(ev);
@@ -184,11 +201,12 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
     NSSlider* _mouseSpeedSlider;
     NSSlider* _libSpeedSlider;
     NSButton* _invertCheck;
-    NSButton* _layersCheck;
     NSButton* _loginCheck;
     NSTextField* _deviceLabel;
     NSTextField* _accessLabel;
     NSButton* _accessButton;
+    NSTextField* _mouseBlockLabel;
+    NSButton* _inputMonButton;
     NSTextField* _monitorLabel;
     NSArray<NSMenuItem*>* _modeMenuItems;
 
@@ -197,10 +215,34 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
     double _mouseSpeed;     // 1...10
     double _libSpeed;       // 1...10
     BOOL _invertY;
-    BOOL _layers;           // driver-side Cue / Loop layers (for djay Pro custom mapping)
     int _joyX, _joyY;       // raw 0...127 (64 = centre)
     BOOL _loadDown[2];
     InputInjector* _inject;
+
+    // Hardware USB HID Mouse interface (Interface 1: UsagePage=1, Usage=2) + CGEventTap blocker
+    // On macOS 13+, AppleUserHIDEventDriver (DriverKit) does not yield to unprivileged
+    // kIOHIDOptionsTypeSeizeDevice, so we read Interface 1's 3-byte mouse reports on a
+    // USER_INTERACTIVE queue and drop the matching OS mouse events in a CGEventTap.
+    dispatch_queue_t _mouseHidQueue;
+    IOHIDManagerRef _mouseHidMgr;
+    IOHIDDeviceRef _mouseHidDev;
+    std::atomic<bool> _mouseHidOpen;
+    std::atomic<bool> _hwMouseReportsSeen;
+    uint8_t _prevHwButtons;
+
+    CFMachPortRef _eventTap;
+    CFRunLoopSourceRef _eventTapSource;
+    BOOL _eventTapActive;
+
+    // Lock-free correlation state between HID/MIDI callbacks and CGEventTap
+    std::atomic<uint64_t> _hwMoveSuppressUntilNs;
+    std::atomic<int>      _hwMoveTokens;
+    std::atomic<int>      _suppressBtnDown[2];
+    std::atomic<int>      _suppressBtnUp[2];
+    std::atomic<uint64_t> _suppressBtnDownUntilNs[2];
+    std::atomic<uint64_t> _suppressBtnUpUntilNs[2];
+    CGPoint               _anchorPos;
+    BOOL                  _haveAnchor;
 
     // Ticking
     NSTimer* _tick;
@@ -238,18 +280,22 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
     }
 
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
-    [d registerDefaults:@{ kDefMode: @(PanelModeOff), kDefMouseSpeed: @5.0, kDefLibSpeed: @5.0, kDefInvertY: @NO, kDefLayers: @NO }];
+    [d registerDefaults:@{ kDefMode: @(PanelModeOff), kDefMouseSpeed: @5.0, kDefLibSpeed: @5.0, kDefInvertY: @NO }];
     _mode = (PanelMode)std::clamp((int)[d integerForKey:kDefMode], 0, 2);
     _mouseSpeed = [d doubleForKey:kDefMouseSpeed];
     _libSpeed = [d doubleForKey:kDefLibSpeed];
     _invertY = [d boolForKey:kDefInvertY];
-    _layers = [d boolForKey:kDefLayers];
     _joyX = _joyY = 64;
     _heldKey = -1;
     _inject = [InputInjector new];
+    _anchorPos = [_inject currentPoint];
+    _haveAnchor = YES;
+    _trusted = AXIsProcessTrusted();
 
     [self buildMenuBar];
     [self buildWindow];
+    [self startMouseWatcher];
+    [self ensureEventTap];
     [self startMIDI];
 
     _lastTick = CACurrentMediaTime();
@@ -272,14 +318,15 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
     if (ev && [ev paramDescriptorForKeyword:keyAEPropData].enumCodeValue == keyAELaunchedAsLogInItem) atLogin = YES;
     if (!atLogin) [self showWindow:nil];
 
-    if (_mode != PanelModeOff && !AXIsProcessTrusted()) [self promptForAccessibility];
+    if (_mode == PanelModeLibrary && !AXIsProcessTrusted()) [self promptForAccessibility];
 }
 
 - (void)applicationWillTerminate:(NSNotification*)note {
     [_inject releaseAll];
+    [self stopEventTap];
+    [self stopMouseWatcher];
     // Tell the driver to hand everything back to the DJ software right now.
     _mode = PanelModeOff;
-    _layers = NO;   // (not persisted) hand every button back to the DJ software
     [self sendHeartbeat];
     [self sendHeartbeat];
 }
@@ -297,20 +344,25 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
     if (mode == _mode) return;
     [_inject releaseAll];
     _loadDown[0] = _loadDown[1] = NO;
+    _joyX = _joyY = 64;
     _heldKey = -1;
     _mode = mode;
     [NSUserDefaults.standardUserDefaults setInteger:mode forKey:kDefMode];
+    [self ensureEventTap];
     [self applyModeUI];
+    [self updateMonitor];
     [self sendHeartbeat];
-    if (mode != PanelModeOff && !AXIsProcessTrusted()) [self promptForAccessibility];
+    if (mode != PanelModeMouse && !AXIsProcessTrusted()) [self promptForAccessibility];
     [self refreshStatus];
 }
 
 - (void)applyModeUI {
     for (NSInteger i = 0; i < (NSInteger)_modeRadios.count; ++i) _modeRadios[i].state = (i == _mode) ? NSControlStateValueOn : NSControlStateValueOff;
     for (NSInteger i = 0; i < (NSInteger)_modeMenuItems.count; ++i) _modeMenuItems[i].state = (i == _mode) ? NSControlStateValueOn : NSControlStateValueOff;
-    _mouseSpeedSlider.enabled = (_mode == PanelModeMouse);
+    BOOL swMouse = (_mode == PanelModeMouse && _trusted && _eventTapActive);
+    _mouseSpeedSlider.enabled = swMouse;
     _libSpeedSlider.enabled = (_mode == PanelModeLibrary);
+    _invertCheck.enabled = (_mode == PanelModeLibrary || swMouse);
 
     NSString* symbol = (_mode == PanelModeMouse) ? @"cursorarrow.click" : (_mode == PanelModeLibrary ? @"list.bullet" : @"slider.horizontal.3");
     NSString* tip = (_mode == PanelModeMouse) ? @"Hercules DJ Control MP3: Mouse mode"
@@ -336,11 +388,6 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
 - (void)libSpeedChanged:(NSSlider*)s {
     _libSpeed = s.doubleValue;
     [NSUserDefaults.standardUserDefaults setDouble:_libSpeed forKey:kDefLibSpeed];
-}
-- (void)layersChanged:(NSButton*)b {
-    _layers = (b.state == NSControlStateValueOn);
-    [NSUserDefaults.standardUserDefaults setBool:_layers forKey:kDefLayers];
-    [self sendHeartbeat];
 }
 - (void)invertChanged:(NSButton*)b {
     _invertY = (b.state == NSControlStateValueOn);
@@ -388,22 +435,327 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
         [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
 }
 
+- (void)openInputMonitoringSettings:(id)sender {
+    CGRequestListenEventAccess();
+    [NSWorkspace.sharedWorkspace openURL:
+        [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"]];
+}
+
+#pragma mark Hardware USB Mouse monitor & CGEventTap suppression
+
+static CFDictionaryRef CreateMouseMatchDict(uint16_t vid, uint16_t pid) {
+    CFMutableDictionaryRef dict = CFDictionaryCreateMutable(
+        kCFAllocatorDefault, 4,
+        &kCFTypeDictionaryKeyCallBacks,
+        &kCFTypeDictionaryValueCallBacks);
+    auto setInt = [&](CFStringRef key, int32_t value) {
+        CFNumberRef num = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &value);
+        if (num) { CFDictionarySetValue(dict, key, num); CFRelease(num); }
+    };
+    setInt(CFSTR(kIOHIDVendorIDKey), vid);
+    setInt(CFSTR(kIOHIDProductIDKey), pid);
+    setInt(CFSTR(kIOHIDDeviceUsagePageKey), kHIDPage_GenericDesktop);
+    setInt(CFSTR(kIOHIDDeviceUsageKey), kHIDUsage_GD_Mouse);
+    return dict;
+}
+
+static void MouseHIDMatched(void* ctx, IOReturn /*res*/, void* /*sender*/, IOHIDDeviceRef dev) {
+    AppDelegate* self = (__bridge AppDelegate*)ctx;
+    [self onMouseDeviceMatched:dev];
+}
+
+static void MouseHIDRemoved(void* ctx, IOReturn /*res*/, void* /*sender*/, IOHIDDeviceRef dev) {
+    AppDelegate* self = (__bridge AppDelegate*)ctx;
+    [self onMouseDeviceRemoved:dev];
+}
+
+static void MouseHIDReport(void* ctx, IOReturn res, void* /*sender*/,
+                           IOHIDReportType /*type*/, uint32_t /*reportID*/,
+                           uint8_t* report, CFIndex len) {
+    if (res != kIOReturnSuccess || !report || len < 3) return;
+    AppDelegate* self = (__bridge AppDelegate*)ctx;
+    [self onHardwareMouseReportButtons:report[0] dx:(int8_t)report[1] dy:(int8_t)report[2]];
+}
+
+static CGEventRef EventTapCallback(CGEventTapProxy /*proxy*/, CGEventType type, CGEventRef event, void* ctx) {
+    AppDelegate* self = (__bridge AppDelegate*)ctx;
+    return [self filterEvent:event ofType:type];
+}
+
+static inline uint64_t NowNs() {
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+}
+
+- (void)onHardwareMouseReportButtons:(uint8_t)buttons dx:(int8_t)dx dy:(int8_t)dy {
+    _hwMouseReportsSeen.store(true, std::memory_order_relaxed);
+    uint64_t now = NowNs();
+    if (dx != 0 || dy != 0) {
+        int cur = _hwMoveTokens.load(std::memory_order_relaxed);
+        if (cur < 6) _hwMoveTokens.store(cur + 1, std::memory_order_relaxed);
+        _hwMoveSuppressUntilNs.store(now + 90ull * 1000ull * 1000ull, std::memory_order_relaxed);
+    }
+    uint8_t changed = buttons ^ _prevHwButtons;
+    _prevHwButtons = buttons;
+    for (int which = 0; which < 2; ++which) {
+        uint8_t mask = (uint8_t)(1u << which);
+        if (changed & mask) {
+            if (buttons & mask) {
+                int cur = _suppressBtnDown[which].load(std::memory_order_relaxed);
+                if (cur < 4) _suppressBtnDown[which].store(cur + 1, std::memory_order_relaxed);
+                _suppressBtnDownUntilNs[which].store(now + 180ull * 1000ull * 1000ull, std::memory_order_relaxed);
+            } else {
+                int cur = _suppressBtnUp[which].load(std::memory_order_relaxed);
+                if (cur < 4) _suppressBtnUp[which].store(cur + 1, std::memory_order_relaxed);
+                _suppressBtnUpUntilNs[which].store(now + 180ull * 1000ull * 1000ull, std::memory_order_relaxed);
+            }
+        }
+    }
+}
+
+- (CGEventRef)filterEvent:(CGEventRef)event ofType:(CGEventType)type {
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        if (_eventTap) CGEventTapEnable(_eventTap, true);
+        return event;
+    }
+    if (!event) return nullptr;
+
+    // Always allow events synthesized by our own InputInjector (and keep anchor synced)
+    if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) == kPanelInjectedEventTag) {
+        if (type == kCGEventMouseMoved || type == kCGEventLeftMouseDragged || type == kCGEventRightMouseDragged) {
+            _anchorPos = CGEventGetLocation(event);
+            _haveAnchor = YES;
+        }
+        return event;
+    }
+
+    // In Mouse mode without software-mouse active, let hardware USB mouse pass through
+    BOOL blockHw = (_mode != PanelModeMouse) || (_trusted && _eventTapActive);
+    if (!blockHw) {
+        if (type == kCGEventMouseMoved || type == kCGEventLeftMouseDragged || type == kCGEventRightMouseDragged) {
+            _anchorPos = CGEventGetLocation(event);
+            _haveAnchor = YES;
+        }
+        return event;
+    }
+
+    uint64_t now = NowNs();
+
+    switch (type) {
+        case kCGEventLeftMouseDown:
+            if (_suppressBtnDown[0].load(std::memory_order_relaxed) > 0 &&
+                now <= _suppressBtnDownUntilNs[0].load(std::memory_order_relaxed)) {
+                _suppressBtnDown[0].fetch_sub(1, std::memory_order_relaxed);
+                return nullptr;
+            }
+            break;
+        case kCGEventLeftMouseUp:
+            if (_suppressBtnUp[0].load(std::memory_order_relaxed) > 0 &&
+                now <= _suppressBtnUpUntilNs[0].load(std::memory_order_relaxed)) {
+                _suppressBtnUp[0].fetch_sub(1, std::memory_order_relaxed);
+                return nullptr;
+            }
+            break;
+        case kCGEventRightMouseDown:
+            if (_suppressBtnDown[1].load(std::memory_order_relaxed) > 0 &&
+                now <= _suppressBtnDownUntilNs[1].load(std::memory_order_relaxed)) {
+                _suppressBtnDown[1].fetch_sub(1, std::memory_order_relaxed);
+                return nullptr;
+            }
+            break;
+        case kCGEventRightMouseUp:
+            if (_suppressBtnUp[1].load(std::memory_order_relaxed) > 0 &&
+                now <= _suppressBtnUpUntilNs[1].load(std::memory_order_relaxed)) {
+                _suppressBtnUp[1].fetch_sub(1, std::memory_order_relaxed);
+                return nullptr;
+            }
+            break;
+        case kCGEventMouseMoved:
+        case kCGEventLeftMouseDragged:
+        case kCGEventRightMouseDragged:
+            // Drop hardware joystick mouse movement AND warp the hardware cursor back to _anchorPos
+            // (WindowServer updates the visual pointer before kCGHIDEventTap runs).
+            if (now <= _hwMoveSuppressUntilNs.load(std::memory_order_relaxed) ||
+                (_joyX != 64 || _joyY != 64)) {
+                int tok = _hwMoveTokens.load(std::memory_order_relaxed);
+                if (tok > 0) _hwMoveTokens.store(tok - 1, std::memory_order_relaxed);
+                if (_haveAnchor) {
+                    CGWarpMouseCursorPosition(_anchorPos);
+                }
+                return nullptr;
+            }
+            // Legitimate move from real trackpad / mouse — record new anchor position
+            _anchorPos = CGEventGetLocation(event);
+            _haveAnchor = YES;
+            break;
+        default:
+            break;
+    }
+    return event;
+}
+
+- (void)ensureEventTap {
+    if (_eventTap) {
+        if (!CGEventTapIsEnabled(_eventTap)) CGEventTapEnable(_eventTap, true);
+        _eventTapActive = YES;
+        return;
+    }
+    if (!AXIsProcessTrusted()) {
+        _eventTapActive = NO;
+        return;
+    }
+    CGEventMask mask = CGEventMaskBit(kCGEventMouseMoved)
+                     | CGEventMaskBit(kCGEventLeftMouseDragged)
+                     | CGEventMaskBit(kCGEventRightMouseDragged)
+                     | CGEventMaskBit(kCGEventLeftMouseDown)
+                     | CGEventMaskBit(kCGEventLeftMouseUp)
+                     | CGEventMaskBit(kCGEventRightMouseDown)
+                     | CGEventMaskBit(kCGEventRightMouseUp);
+    _eventTap = CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
+                                 mask, EventTapCallback, (__bridge void*)self);
+    if (_eventTap) {
+        _eventTapSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, _eventTap, 0);
+        CFRunLoopAddSource(CFRunLoopGetMain(), _eventTapSource, kCFRunLoopCommonModes);
+        CGEventTapEnable(_eventTap, true);
+        _eventTapActive = YES;
+        os_log_info(PanelLog(), "CGEventTap enabled — hardware USB mouse suppression active");
+    } else {
+        _eventTapActive = NO;
+        os_log_error(PanelLog(), "CGEventTapCreate failed (Accessibility permission needed)");
+    }
+}
+
+- (void)stopEventTap {
+    if (_eventTapSource) {
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), _eventTapSource, kCFRunLoopCommonModes);
+        CFRelease(_eventTapSource);
+        _eventTapSource = nullptr;
+    }
+    if (_eventTap) {
+        CGEventTapEnable(_eventTap, false);
+        CFMachPortInvalidate(_eventTap);
+        CFRelease(_eventTap);
+        _eventTap = nullptr;
+    }
+    _eventTapActive = NO;
+}
+
+- (void)startMouseWatcher {
+    dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
+        DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
+    _mouseHidQueue = dispatch_queue_create("io.github.m0nst3rkill.hercules-djcontrol-mp3.mousehid", attr);
+    _mouseHidMgr = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);
+    if (!_mouseHidMgr) return;
+    CFDictionaryRef m1 = CreateMouseMatchDict(kHerculesVendorID, kHerculesMP3Mk1PID);
+    CFDictionaryRef m2 = CreateMouseMatchDict(kHerculesVendorID, kHerculesMP3Mk1AltPID);
+    const void* arr[2] = { m1, m2 };
+    CFArrayRef list = CFArrayCreate(kCFAllocatorDefault, arr, 2, &kCFTypeArrayCallBacks);
+    IOHIDManagerSetDeviceMatchingMultiple(_mouseHidMgr, list);
+    CFRelease(list);
+    CFRelease(m1);
+    CFRelease(m2);
+    // Register ALL callbacks (including input report callback) BEFORE IOHIDManagerActivate —
+    // calling IOHIDDeviceRegisterInputReportCallback on an already-activated device asserts on macOS.
+    IOHIDManagerRegisterDeviceMatchingCallback(_mouseHidMgr, MouseHIDMatched, (__bridge void*)self);
+    IOHIDManagerRegisterDeviceRemovalCallback(_mouseHidMgr, MouseHIDRemoved, (__bridge void*)self);
+    IOHIDManagerRegisterInputReportCallback(_mouseHidMgr, MouseHIDReport, (__bridge void*)self);
+    IOReturn ret = IOHIDManagerOpen(_mouseHidMgr, kIOHIDOptionsTypeNone);
+    if (ret == kIOReturnSuccess) {
+        _mouseHidOpen.store(true, std::memory_order_relaxed);
+    }
+    IOHIDManagerSetDispatchQueue(_mouseHidMgr, _mouseHidQueue);
+    IOHIDManagerActivate(_mouseHidMgr);
+    os_log_info(PanelLog(), "Mouse HID watcher open: 0x%x", ret);
+}
+
+- (void)stopMouseWatcher {
+    if (_mouseHidMgr) {
+        IOHIDManagerClose(_mouseHidMgr, kIOHIDOptionsTypeNone);
+        IOHIDManagerCancel(_mouseHidMgr);
+        CFRelease(_mouseHidMgr);
+        _mouseHidMgr = nullptr;
+    }
+    if (_mouseHidQueue) {
+        dispatch_sync(_mouseHidQueue, ^{
+            if (_mouseHidDev) {
+                CFRelease(_mouseHidDev);
+                _mouseHidDev = nullptr;
+            }
+            _mouseHidOpen.store(false, std::memory_order_relaxed);
+        });
+    }
+}
+
+- (void)onMouseDeviceMatched:(IOHIDDeviceRef)dev {
+    if (!dev || _mouseHidDev == dev) return;
+    if (_mouseHidDev) {
+        CFRelease(_mouseHidDev);
+    }
+    CFRetain(dev);
+    _mouseHidDev = dev;
+    _prevHwButtons = 0;
+    os_log_info(PanelLog(), "Matched hardware USB mouse Interface 1 (open=%d)",
+                _mouseHidOpen.load(std::memory_order_relaxed) ? 1 : 0);
+    dispatch_async(dispatch_get_main_queue(), ^{ [self refreshStatus]; });
+}
+
+- (void)onMouseDeviceRemoved:(IOHIDDeviceRef)dev {
+    if (_mouseHidDev && _mouseHidDev == dev) {
+        _hwMouseReportsSeen.store(false, std::memory_order_relaxed);
+        CFRelease(_mouseHidDev);
+        _mouseHidDev = nullptr;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self refreshStatus]; });
+    }
+}
+
 #pragma mark Status
 
 - (void)refreshStatus {
     BOOL trusted = AXIsProcessTrusted();
+    BOOL hidOpen = _mouseHidOpen.load(std::memory_order_relaxed);
+    BOOL wasActive = _eventTapActive;
+    BOOL trustChanged = (trusted != _trusted);
     _trusted = trusted;
+    if (trusted) [self ensureEventTap];
+    else if (_eventTap) [self stopEventTap];
+
+    if (trustChanged || _eventTapActive != wasActive) {
+        os_log_info(PanelLog(), "Status update: trusted=%d eventTap=%d mouseHidOpen=%d mode=%ld",
+                    _trusted, _eventTapActive, hidOpen, (long)_mode);
+        [self applyModeUI];
+        [self sendHeartbeat];
+    }
     _deviceLabel.stringValue = _connected ? @"Controller: connected" : @"Controller: not found (plug it in / check the driver)";
     _deviceLabel.textColor = _connected ? NSColor.systemGreenColor : NSColor.systemOrangeColor;
-    if (_mode == PanelModeOff) {
-        _accessLabel.stringValue = trusted ? @"Accessibility: allowed" : @"Accessibility: not needed while Off";
-        _accessLabel.textColor = NSColor.secondaryLabelColor;
+    if (_mode == PanelModeMouse) {
+        _accessLabel.stringValue = (_trusted && _eventTapActive)
+            ? @"Accessibility: allowed (smooth software pointer active)"
+            : @"Accessibility: optional — using built-in USB mouse (allow for speed / invert Y)";
+        _accessLabel.textColor = (_trusted && _eventTapActive) ? NSColor.systemGreenColor : NSColor.systemOrangeColor;
     } else {
-        _accessLabel.stringValue = trusted ? @"Accessibility: allowed"
-                                           : @"Accessibility: REQUIRED to move the pointer / press keys";
-        _accessLabel.textColor = trusted ? NSColor.systemGreenColor : NSColor.systemRedColor;
+        _accessLabel.stringValue = (_trusted && _eventTapActive)
+            ? @"Accessibility: allowed (built-in USB mouse blocked cleanly)"
+            : @"Accessibility: REQUIRED to block built-in USB mouse & send Library keys";
+        _accessLabel.textColor = (_trusted && _eventTapActive) ? NSColor.systemGreenColor : NSColor.systemRedColor;
     }
     _accessButton.hidden = trusted;
+
+    // Input Monitoring is optional (refines USB mouse correlation); hide unless needed
+    _mouseBlockLabel.hidden = !_connected;
+    if (_connected) {
+        if (_eventTapActive) {
+            _mouseBlockLabel.stringValue = hidOpen
+                ? @"Built-in USB mouse filter: active (exact HID + MIDI suppression)"
+                : @"Built-in USB mouse filter: active (MIDI suppression; allow Input Monitoring for exact HID)";
+            _mouseBlockLabel.textColor = NSColor.systemGreenColor;
+        } else if (_mode == PanelModeMouse) {
+            _mouseBlockLabel.stringValue = @"Built-in USB mouse: native hardware mouse active";
+            _mouseBlockLabel.textColor = NSColor.systemGreenColor;
+        } else {
+            _mouseBlockLabel.stringValue = @"Built-in USB mouse: NOT blocked yet — grant Accessibility above (remove & re-add if updated)";
+            _mouseBlockLabel.textColor = NSColor.systemRedColor;
+        }
+    }
+    _inputMonButton.hidden = (!_connected || hidOpen);
     if (@available(macOS 13.0, *)) _loginCheck.state = [self loginItemEnabled] ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
@@ -417,7 +769,10 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
 - (void)startMIDI {
     __weak AppDelegate* weakSelf = self;
     MIDIClientCreateWithBlock(CFSTR("Hercules DJ Control Panel"), &_client, ^(const MIDINotification* n) {
-        if (n->messageID == kMIDIMsgSetupChanged) {
+        if (n->messageID == kMIDIMsgSetupChanged ||
+            n->messageID == kMIDIMsgObjectAdded ||
+            n->messageID == kMIDIMsgObjectRemoved ||
+            n->messageID == kMIDIMsgPropertyChanged) {
             dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf rescanMIDI]; });
         }
     });
@@ -463,14 +818,23 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
     if (newSrc && newSrc != _source) MIDIPortConnectSource(_inPort, newSrc, nullptr);
     _source = newSrc;
     _dest = newDst;
+    BOOL wasConnected = _connected;
     _connected = (newSrc != 0 && newDst != 0);
+    if (wasConnected && !_connected) {
+        [_inject releaseAll];
+        _joyX = _joyY = 64;
+        _loadDown[0] = _loadDown[1] = NO;
+        _heldKey = -1;
+        [self updateMonitor];
+    }
     [self sendHeartbeat];
     [self refreshStatus];
 }
 
 - (void)sendHeartbeat {
     if (!_dest || !_outPort) return;
-    const uint8_t msg[] = { 0xF0, 0x7D, 'H', 'D', 'J', 0x01, (uint8_t)_mode, (uint8_t)(_layers ? 0x01 : 0x00), 0xF7 };
+    uint8_t flags = (_mode == PanelModeMouse && _trusted && _eventTapActive) ? kPanelFlagSoftwareMouse : 0x00;
+    const uint8_t msg[] = { 0xF0, 0x7D, 'H', 'D', 'J', 0x01, (uint8_t)_mode, flags, 0xF7 };
     Byte buf[64];
     MIDIPacketList* list = (MIDIPacketList*)buf;
     MIDIPacket* pkt = MIDIPacketListInit(list);
@@ -479,15 +843,39 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
 }
 
 - (void)handleCC:(uint8_t)cc value:(uint8_t)v onPanelChannel:(BOOL)panelCh {
+    uint64_t now = NowNs();
+    bool haveHwReports = _hwMouseReportsSeen.load(std::memory_order_relaxed);
     switch (cc) {
-        case kCCJoystickX: _joyX = v; break;
-        case kCCJoystickY: _joyY = v; break;
+        case kCCJoystickX:
+            _joyX = v;
+            if (!haveHwReports && v != 64) {
+                _hwMoveSuppressUntilNs.store(now + 120ull * 1000ull * 1000ull, std::memory_order_relaxed);
+            }
+            break;
+        case kCCJoystickY:
+            _joyY = v;
+            if (!haveHwReports && v != 64) {
+                _hwMoveSuppressUntilNs.store(now + 120ull * 1000ull * 1000ull, std::memory_order_relaxed);
+            }
+            break;
         case kCCLoadDeck1:
         case kCCLoadDeck2: {
             int which = (cc == kCCLoadDeck1) ? 0 : 1;
             BOOL down = v >= 64;
+            BOOL changed = (_loadDown[which] != down);
             _loadDown[which] = down;
-            if (panelCh && _mode == PanelModeMouse && _trusted) {
+            if (changed && !haveHwReports) {
+                if (down) {
+                    int cur = _suppressBtnDown[which].load(std::memory_order_relaxed);
+                    if (cur < 4) _suppressBtnDown[which].store(cur + 1, std::memory_order_relaxed);
+                    _suppressBtnDownUntilNs[which].store(now + 180ull * 1000ull * 1000ull, std::memory_order_relaxed);
+                } else {
+                    int cur = _suppressBtnUp[which].load(std::memory_order_relaxed);
+                    if (cur < 4) _suppressBtnUp[which].store(cur + 1, std::memory_order_relaxed);
+                    _suppressBtnUpUntilNs[which].store(now + 180ull * 1000ull * 1000ull, std::memory_order_relaxed);
+                }
+            }
+            if (panelCh && _mode == PanelModeMouse && _trusted && _eventTapActive) {
                 [_inject button:which pressed:down];
             }
             break;
@@ -514,6 +902,7 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
     if (!_trusted) return;
 
     if (_mode == PanelModeMouse) {
+        if (!_eventTapActive) return; // hardware USB mouse is already moving the pointer natively
         auto shape = [](double n) {
             const double dead = 0.10;
             double a = std::fabs(n);
@@ -629,24 +1018,18 @@ static BOOL PointOnAnyDisplay(CGPoint p) {
     _invertCheck.state = _invertY ? NSControlStateValueOn : NSControlStateValueOff;
     [root addArrangedSubview:_invertCheck];
 
-    // --- Layers
-    [root addArrangedSubview:[self separator]];
-    [root addArrangedSubview:[self labelWithText:@"Deck buttons 1 – 3" font:[NSFont boldSystemFontOfSize:13]]];
-    _layersCheck = [NSButton checkboxWithTitle:@"Cue / Loop layers: Mode Select switches FX → Cue → Loop" target:self action:@selector(layersChanged:)];
-    _layersCheck.state = _layers ? NSControlStateValueOn : NSControlStateValueOff;
-    [root addArrangedSubview:_layersCheck];
-    NSTextField* layersHint = [self labelWithText:@"For djay Pro: also import \"Hercules DJ Control MP3 (Cue-Loop Layers)\" in djay's MIDI settings.\nLeave off for VirtualDJ / Mixxx, which handle layers themselves." font:[NSFont systemFontOfSize:11]];
-    layersHint.textColor = NSColor.secondaryLabelColor;
-    [root addArrangedSubview:layersHint];
-
     // --- Status
     [root addArrangedSubview:[self separator]];
     _deviceLabel = [self labelWithText:@"" font:[NSFont systemFontOfSize:12]];
     _accessLabel = [self labelWithText:@"" font:[NSFont systemFontOfSize:12]];
     _accessButton = [NSButton buttonWithTitle:@"Grant Accessibility access…" target:self action:@selector(openAccessibilitySettings:)];
+    _mouseBlockLabel = [self labelWithText:@"" font:[NSFont systemFontOfSize:12]];
+    _inputMonButton = [NSButton buttonWithTitle:@"Grant Input Monitoring access…" target:self action:@selector(openInputMonitoringSettings:)];
     [root addArrangedSubview:_deviceLabel];
     [root addArrangedSubview:_accessLabel];
     [root addArrangedSubview:_accessButton];
+    [root addArrangedSubview:_mouseBlockLabel];
+    [root addArrangedSubview:_inputMonButton];
 
     _monitorLabel = [self labelWithText:@"" font:[NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular]];
     [root addArrangedSubview:[self labelWithText:@"Live monitor" font:[NSFont boldSystemFontOfSize:12]]];

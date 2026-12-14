@@ -44,29 +44,19 @@ constexpr uint8_t kOutputReportID  = 0x01;
 // The optional "Hercules DJ Control Panel" companion app talks to this driver with a
 // private SysEx message sent to the driver's MIDI destination:
 //
-//     F0 7D 'H' 'D' 'J' 01 <mode> F7        (0x7D = non-commercial / educational ID)
+//     F0 7D 'H' 'D' 'J' 01 <mode> [<flags>] F7   (0x7D = non-commercial / educational ID)
 //
 // The panel repeats it about once per second as a heartbeat. While heartbeats are
 // arriving, the driver routes the mini-joystick (and, in Mouse mode, the two LOAD
 // buttons) to the panel on MIDI channel 16 INSTEAD of channel 1, so the DJ software
 // never sees them twice. If the panel quits or crashes, heartbeats stop and the
 // driver falls back to plain pass-through automatically.
-constexpr uint8_t  kPanelModeOff      = 0; // everything goes to the DJ app (legacy behaviour)
+constexpr uint8_t  kPanelModeOff      = 0; // everything goes to the DJ app
 constexpr uint8_t  kPanelModeMouse    = 1; // joystick = pointer, LOAD A/B = left/right click
 constexpr uint8_t  kPanelModeLibrary  = 2; // joystick = arrow keys (browse the song library)
 constexpr uint8_t  kPanelStatusCh16   = 0xBF; // CC on channel 16 -> panel only
 constexpr uint64_t kPanelHeartbeatTimeoutNs = 3000ull * 1000ull * 1000ull;
 
-// Optional "layers" feature (flag bit 0 in the panel message). The hardware's three buttons per deck
-// always send the same CCs (FX1/FX2/FX3 = 0x0F/0x0E/0x0D on Deck 1, 0x10/0x11/0x12 on Deck 2) and
-// Mode Select only reports a press, so apps whose mapping is not layered (djay Pro's built-in one maps
-// them to FX 1, FX 2 and Censor) can never reach hot cues or loops. With layers enabled the driver
-// tracks the FX / Cue / Loop layer per deck itself (Mode Select cycles it, the mode LED follows) and
-// sends buttons 1-3 as these extra CCs while the Cue or Loop layer is active:
-//     Deck 1: Cue 0x40-0x42, Loop 0x43-0x45      Deck 2: Cue 0x48-0x4A, Loop 0x4B-0x4D
-// The FX layer keeps sending the normal CCs. The "djay" folder contains a djay Pro mapping for them.
-constexpr uint8_t  kPanelFlagLayers = 0x01;
-constexpr uint8_t  kLayerFX = 0, kLayerLoop = 2; // (1 = Cue)
 constexpr uint8_t  kCCLoadDeck1 = 0x1B;
 constexpr uint8_t  kCCLoadDeck2 = 0x1C;
 
@@ -148,8 +138,8 @@ static constexpr FaderMap kFaders[] = {
     { 11, 0x31, false }, // Crossfader
     { 12, 0x32, false }, // Deck 1 Volume
     { 13, 0x33, false }, // Deck 2 Volume
-    { 19, 0x38, true  }, // Joystick X
-    { 20, 0x39, true  }, // Joystick Y
+    { 18, 0x38, true  }, // Joystick X (HID Usage 0x37 Dial)
+    { 19, 0x39, true  }, // Joystick Y (HID Usage 0x38 Wheel)
 };
 
 // Wrapping 8-bit relative rotary encoders -> 7-bit two's complement (0x01..0x3F / 0x7F..0x40)
@@ -290,7 +280,6 @@ private:
                     uint8_t status = 0xB0);
     uint8_t EffectivePanelMode() const;
     bool    PanelAlive() const;
-    void    SetLayerLED(int deck, uint8_t layer);
     void HandlePanelSysEx(const uint8_t* data, UInt16 len);
 
     // LED handling (CoreMIDI -> HID)
@@ -330,11 +319,8 @@ private:
     std::atomic<uint8_t>  panelMode_{kPanelModeOff};
     std::atomic<uint64_t> panelLastSeenNs_{0};
     std::atomic<uint8_t>  panelFlags_{0};
-
-    // Layer engine state (HID callback thread only)
-    bool     layersActive_{false};
-    uint8_t  layer_[2]{kLayerFX, kLayerFX};
-    uint8_t  btnOutCC_[sizeof(kButtons) / sizeof(kButtons[0])]{};
+    bool                  prevPanelOwnsJoystick_{false};
+    uint8_t               btnOutStatus_[sizeof(kButtons) / sizeof(kButtons[0])]{};
 
     // LED state & background coalescing writer
     std::mutex       ledMutex_;
@@ -485,7 +471,7 @@ void HerculesMP3Driver::ApplyDeviceProperties(MIDIDeviceRef device, MIDIEntityRe
         MIDIObjectSetStringProperty(device, kMIDIPropertyManufacturer, CFSTR("Hercules"));
         MIDIObjectSetStringProperty(device, kMIDIPropertyModel, CFSTR("DJ Control MP3"));
         MIDIObjectSetIntegerProperty(device, CFSTR("USBVendorProduct"), kHerculesUSBVendorProduct);
-        MIDIObjectSetIntegerProperty(device, kMIDIPropertyDriverVersion, 110);
+        MIDIObjectSetIntegerProperty(device, kMIDIPropertyDriverVersion, 120);
         MIDIObjectSetIntegerProperty(device, kMIDIPropertyOffline, online ? 0 : 1);
 
         SInt32 existingUID = 0;
@@ -614,7 +600,9 @@ OSStatus HerculesMP3Driver::Start(MIDIDeviceListRef devList) {
         }
     }
 
-    // Set up IOHIDManager matching ONLY the DJ control interface (Joystick UsagePage=1, Usage=4)
+    // Set up IOHIDManager matching ONLY the DJ control interface (Joystick UsagePage=1, Usage=4).
+    // (Interface 1, the hardware USB mouse, requires Input Monitoring TCC and is seized by
+    // the companion Control Panel app instead of MIDIServer.)
     hidManager_ = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);
     if (!hidManager_) {
         os_log_error(DriverLog(), "IOHIDManagerCreate failed");
@@ -749,6 +737,8 @@ void HerculesMP3Driver::OnDeviceMatched(IOHIDDeviceRef device) {
     // Reset input tracking state
     hasPrevReport_ = false;
     std::memset(prevReport_, 0, sizeof(prevReport_));
+    std::memset(btnOutStatus_, 0, sizeof(btnOutStatus_));
+    prevPanelOwnsJoystick_ = false;
     for (auto& v : lastFaderRaw_) v = -1;
     for (auto& v : lastFaderCC_)  v = 0xFF;
     monitorLatch_[0] = false;
@@ -776,11 +766,11 @@ void HerculesMP3Driver::OnDeviceMatched(IOHIDDeviceRef device) {
 }
 
 void HerculesMP3Driver::OnDeviceRemoved(IOHIDDeviceRef device) {
-    os_log_info(DriverLog(), "HID device removed");
     bool wasCurrent = false;
     {
         std::lock_guard<std::mutex> hlock(hidMutex_);
         if (hidDevice_ && hidDevice_ == device) {
+            os_log_info(DriverLog(), "HID device removed");
             IOHIDDeviceRegisterInputReportCallback(hidDevice_, inputReportBuf_, sizeof(inputReportBuf_), nullptr, nullptr);
             CFRelease(hidDevice_);
             hidDevice_ = nullptr;
@@ -807,20 +797,6 @@ bool HerculesMP3Driver::PanelAlive() const {
     return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - seen <= kPanelHeartbeatTimeoutNs;
 }
 
-void HerculesMP3Driver::SetLayerLED(int deck, uint8_t layer) {
-    static const uint8_t kModeLEDCC[2][3] = { { 0x0F, 0x0E, 0x0D }, { 0x10, 0x11, 0x12 } };
-    {
-        std::lock_guard<std::mutex> lock(ledMutex_);
-        for (uint8_t l = 0; l < 3; ++l) {
-            LEDTarget t = LookupLED(kModeLEDCC[deck][l]);
-            if (!t.valid) continue;
-            if (l == layer) solidLEDs_[t.byteIdx] |= t.mask;
-            else            solidLEDs_[t.byteIdx] &= static_cast<uint8_t>(~t.mask);
-        }
-    }
-    ScheduleLEDFlush();
-}
-
 uint8_t HerculesMP3Driver::EffectivePanelMode() const {
     if (!PanelAlive()) return kPanelModeOff;
     uint8_t mode = panelMode_.load(std::memory_order_relaxed);
@@ -828,38 +804,44 @@ uint8_t HerculesMP3Driver::EffectivePanelMode() const {
 }
 
 void HerculesMP3Driver::HandlePanelSysEx(const uint8_t* data, UInt16 len) {
-    // data = F0 7D 48 44 4A 01 <mode> F7?   (F7 may be absent if split)
+    // data = F0 7D 48 44 4A 01 <mode> [<flags>] F7?   (F7 may be absent if split)
     static const uint8_t kHeader[] = { 0xF0, 0x7D, 'H', 'D', 'J', 0x01 };
     if (len < sizeof(kHeader) + 1) return;
     if (std::memcmp(data, kHeader, sizeof(kHeader)) != 0) return;
     uint8_t mode = data[sizeof(kHeader)];
     if (mode > kPanelModeLibrary) mode = kPanelModeOff;
-    // Optional flags byte (older panels omit it): bit 0 = Cue/Loop layers
+    // Optional flags byte: bit 1 (0x02) = panel injects mouse events via CGEventPost
     uint8_t flags = (len >= sizeof(kHeader) + 2) ? (data[sizeof(kHeader) + 1] & 0x7F) : 0;
-    panelFlags_.store(flags, std::memory_order_relaxed);
-    uint8_t old = panelMode_.exchange(mode, std::memory_order_relaxed);
-    bool wasAlive = panelLastSeenNs_.load(std::memory_order_relaxed) != 0;
+    uint8_t oldFlags = panelFlags_.exchange(flags, std::memory_order_relaxed);
+    uint8_t oldMode  = panelMode_.exchange(mode, std::memory_order_relaxed);
+    bool wasAlive = PanelAlive();
     panelLastSeenNs_.store(clock_gettime_nsec_np(CLOCK_UPTIME_RAW), std::memory_order_relaxed);
-    if (old != mode || !wasAlive) {
+    if (oldMode != mode || oldFlags != flags || !wasAlive) {
         os_log_info(DriverLog(), "Control Panel mode = %u flags = 0x%02x", mode, flags);
     }
 }
 
 void HerculesMP3Driver::OnInputReport(uint32_t reportID, const uint8_t* report, CFIndex reportLength) {
-    // Normalize report buffer so buf[0] == 0x01 (Report ID), matching Mixxx HID byte offsets 1..20.
+    // Normalize report buffer so buf[0] == 0x01 (Report ID) and payload is bytes 1..19 (total len 20).
     uint8_t norm[64];
     CFIndex len = 0;
 
-    if (reportID == kInputReportID && report[0] != kInputReportID) {
+    if (reportLength == 19 && reportID == kInputReportID) {
+        // 19-byte payload without Report ID prefix
+        norm[0] = kInputReportID;
+        std::memcpy(norm + 1, report, 19);
+        len = 20;
+    } else if (report[0] == kInputReportID) {
+        if (reportLength > static_cast<CFIndex>(sizeof(norm))) return;
+        std::memcpy(norm, report, static_cast<size_t>(reportLength));
+        len = reportLength;
+    } else if (reportID == kInputReportID) {
         if (reportLength + 1 > static_cast<CFIndex>(sizeof(norm))) return;
         norm[0] = kInputReportID;
         std::memcpy(norm + 1, report, static_cast<size_t>(reportLength));
         len = reportLength + 1;
     } else {
-        if (report[0] != kInputReportID) return;
-        if (reportLength > static_cast<CFIndex>(sizeof(norm))) return;
-        std::memcpy(norm, report, static_cast<size_t>(reportLength));
-        len = reportLength;
+        return;
     }
 
     if (len < 18) return;
@@ -868,8 +850,10 @@ void HerculesMP3Driver::OnInputReport(uint32_t reportID, const uint8_t* report, 
         std::memcpy(prevReport_, norm, static_cast<size_t>(len));
         for (size_t i = 0; i < sizeof(kFaders) / sizeof(kFaders[0]); ++i) {
             if (kFaders[i].byteOffset < len) {
-                lastFaderRaw_[i] = norm[kFaders[i].byteOffset];
-                lastFaderCC_[i]  = Scale8To7(norm[kFaders[i].byteOffset]);
+                uint8_t raw = norm[kFaders[i].byteOffset];
+                if (kFaders[i].isJoystick && raw >= 118 && raw <= 138) raw = 128;
+                lastFaderRaw_[i] = raw;
+                lastFaderCC_[i]  = Scale8To7(raw);
             }
         }
         hasPrevReport_ = true;
@@ -889,12 +873,20 @@ void HerculesMP3Driver::OnInputReport(uint32_t reportID, const uint8_t* report, 
     const bool panelOwnsLoad     = (panelMode == kPanelModeMouse);
     const bool panelOwnsJoystick = (panelMode != kPanelModeOff);
 
-    // Cue/Loop layers (driver-side), only while the Control Panel asks for them
-    const bool layersOn = PanelAlive() && (panelFlags_.load(std::memory_order_relaxed) & kPanelFlagLayers);
-    if (layersOn != layersActive_) {
-        layersActive_ = layersOn;
-        layer_[0] = layer_[1] = kLayerFX;
-        if (layersOn) { SetLayerLED(0, kLayerFX); SetLayerLED(1, kLayerFX); }
+    // If joystick routing ownership flipped, re-center the old owner so nothing sticks
+    if (panelOwnsJoystick != prevPanelOwnsJoystick_) {
+        uint8_t oldStatus = prevPanelOwnsJoystick_ ? kPanelStatusCh16 : 0xB0;
+        constexpr size_t kNumFaders = sizeof(kFaders) / sizeof(kFaders[0]);
+        for (size_t i = 0; i < kNumFaders; ++i) {
+            if (!kFaders[i].isJoystick) continue;
+            if (lastFaderCC_[i] != 64 && lastFaderCC_[i] != 0xFF) {
+                EmitMIDICC(kFaders[i].cc, 64, pktList, curPkt, ts, oldStatus);
+                hasEvents = true;
+            }
+            lastFaderRaw_[i] = -1;
+            lastFaderCC_[i]  = 0xFF;
+        }
+        prevPanelOwnsJoystick_ = panelOwnsJoystick;
     }
 
     // 1. Buttons -> CC 0x7F (press) / 0x00 (release)
@@ -905,34 +897,18 @@ void HerculesMP3Driver::OnInputReport(uint32_t reportID, const uint8_t* report, 
         bool oldPressed = (prevReport_[btn.byteOffset] & btn.mask) != 0;
         bool newPressed = (norm[btn.byteOffset] & btn.mask) != 0;
         if (newPressed != oldPressed) {
-            const bool toPanel = panelOwnsLoad && (btn.cc == kCCLoadDeck1 || btn.cc == kCCLoadDeck2);
-
-            // Layer handling: Mode Select cycles FX -> Cue -> Loop; buttons 1-3 are re-numbered
-            // while the Cue / Loop layer is active. Release always repeats the press's CC.
-            uint8_t outCC = btn.cc;
-            if (!newPressed) {
-                outCC = btnOutCC_[bi] ? btnOutCC_[bi] : btn.cc;
-            } else if (layersOn) {
-                int deck = -1, idx = -1;
-                switch (btn.cc) {
-                    case 0x07: layer_[0] = (layer_[0] + 1) % 3; SetLayerLED(0, layer_[0]); break;
-                    case 0x01: layer_[1] = (layer_[1] + 1) % 3; SetLayerLED(1, layer_[1]); break;
-                    case 0x0F: deck = 0; idx = 0; break;
-                    case 0x0E: deck = 0; idx = 1; break;
-                    case 0x0D: deck = 0; idx = 2; break;
-                    case 0x10: deck = 1; idx = 0; break;
-                    case 0x11: deck = 1; idx = 1; break;
-                    case 0x12: deck = 1; idx = 2; break;
-                    default: break;
-                }
-                if (deck >= 0 && layer_[deck] != kLayerFX) {
-                    outCC = static_cast<uint8_t>((layer_[deck] == kLayerLoop ? 0x43 : 0x40) + deck * 8 + idx);
-                }
+            uint8_t outStatus = 0xB0;
+            if (newPressed) {
+                const bool toPanel = panelOwnsLoad && (btn.cc == kCCLoadDeck1 || btn.cc == kCCLoadDeck2);
+                outStatus = toPanel ? kPanelStatusCh16 : 0xB0;
+                btnOutStatus_[bi] = outStatus;
+            } else {
+                // Always send release on the exact same channel the press went out on
+                outStatus = btnOutStatus_[bi] ? btnOutStatus_[bi] : 0xB0;
+                btnOutStatus_[bi] = 0;
             }
-            if (newPressed) btnOutCC_[bi] = outCC;
 
-            EmitMIDICC(outCC, newPressed ? 0x7F : 0x00, pktList, curPkt, ts,
-                       toPanel ? kPanelStatusCh16 : 0xB0);
+            EmitMIDICC(btn.cc, newPressed ? 0x7F : 0x00, pktList, curPkt, ts, outStatus);
             hasEvents = true;
 
             // Smart Monitor / PFL compatibility for djay Pro (which expects held CC 33/34)
