@@ -78,47 +78,46 @@ struct ButtonMap {
     uint8_t byteOffset;
     uint8_t mask;
     uint8_t cc;
-    int8_t  monitorDeck; // 0 = not monitor, 1 = Deck 1 Monitor, 2 = Deck 2 Monitor
 };
 
 static constexpr ButtonMap kButtons[] = {
     // Byte 1
-    { 1, 0x01, 0x01, 0 }, // Deck 2 Mode Select (FX/Cue/Loop)
-    { 1, 0x02, 0x02, 0 }, // Deck 2 Play/Pause
-    { 1, 0x04, 0x03, 0 }, // Deck 2 Cue
-    { 1, 0x08, 0x04, 0 }, // Deck 2 Auto Beat / Sync
-    { 1, 0x10, 0x05, 0 }, // Deck 2 Track Prev
-    { 1, 0x20, 0x06, 0 }, // Deck 2 Track Next
-    { 1, 0x40, 0x07, 0 }, // Deck 1 Mode Select (FX/Cue/Loop)
-    { 1, 0x80, 0x08, 0 }, // Deck 1 Play/Pause
+    { 1, 0x01, 0x01 }, // Deck 2 Mode Select (FX/Cue/Loop)
+    { 1, 0x02, 0x02 }, // Deck 2 Play/Pause
+    { 1, 0x04, 0x03 }, // Deck 2 Cue
+    { 1, 0x08, 0x04 }, // Deck 2 Auto Beat / Sync
+    { 1, 0x10, 0x05 }, // Deck 2 Track Prev
+    { 1, 0x20, 0x06 }, // Deck 2 Track Next
+    { 1, 0x40, 0x07 }, // Deck 1 Mode Select (FX/Cue/Loop)
+    { 1, 0x80, 0x08 }, // Deck 1 Play/Pause
 
     // Byte 2
-    { 2, 0x01, 0x09, 0 }, // Deck 1 Cue
-    { 2, 0x02, 0x0A, 0 }, // Deck 1 Auto Beat / Sync
-    { 2, 0x04, 0x0B, 0 }, // Deck 1 Track Prev
-    { 2, 0x08, 0x0C, 0 }, // Deck 1 Track Next
-    { 2, 0x10, 0x0D, 0 }, // Deck 1 Button 3 (Loop)
-    { 2, 0x20, 0x0E, 0 }, // Deck 1 Button 2 (Cue)
-    { 2, 0x40, 0x0F, 0 }, // Deck 1 Button 1 (FX)
-    { 2, 0x80, 0x10, 0 }, // Deck 2 Button 1 (FX)
+    { 2, 0x01, 0x09 }, // Deck 1 Cue
+    { 2, 0x02, 0x0A }, // Deck 1 Auto Beat / Sync
+    { 2, 0x04, 0x0B }, // Deck 1 Track Prev
+    { 2, 0x08, 0x0C }, // Deck 1 Track Next
+    { 2, 0x10, 0x0D }, // Deck 1 Button 3 (Loop)
+    { 2, 0x20, 0x0E }, // Deck 1 Button 2 (Cue)
+    { 2, 0x40, 0x0F }, // Deck 1 Button 1 (FX)
+    { 2, 0x80, 0x10 }, // Deck 2 Button 1 (FX)
 
     // Byte 3
-    { 3, 0x01, 0x11, 0 }, // Deck 2 Button 2 (Cue)
-    { 3, 0x02, 0x12, 0 }, // Deck 2 Button 3 (Loop)
-    { 3, 0x04, 0x13, 0 }, // Deck 1 Pitch Bend +
-    { 3, 0x08, 0x14, 0 }, // Deck 1 Pitch Bend -
-    { 3, 0x10, 0x15, 1 }, // Deck 1 Monitor / PFL (also drives djay Pro CC 0x21 latch)
-    { 3, 0x20, 0x16, 0 }, // Deck 1 Master Tempo / Beatlock
-    { 3, 0x40, 0x17, 0 }, // Deck 2 Pitch Bend +
-    { 3, 0x80, 0x18, 0 }, // Deck 2 Pitch Bend -
+    { 3, 0x01, 0x11 }, // Deck 2 Button 2 (Cue)
+    { 3, 0x02, 0x12 }, // Deck 2 Button 3 (Loop)
+    { 3, 0x04, 0x13 }, // Deck 1 Pitch Bend +
+    { 3, 0x08, 0x14 }, // Deck 1 Pitch Bend -
+    { 3, 0x10, 0x15 }, // Deck 1 Monitor / PFL
+    { 3, 0x20, 0x16 }, // Deck 1 Master Tempo / Beatlock
+    { 3, 0x40, 0x17 }, // Deck 2 Pitch Bend +
+    { 3, 0x80, 0x18 }, // Deck 2 Pitch Bend -
 
     // Byte 4
-    { 4, 0x01, 0x19, 2 }, // Deck 2 Monitor / PFL (also drives djay Pro CC 0x22 latch)
-    { 4, 0x02, 0x1A, 0 }, // Deck 2 Master Tempo / Beatlock
-    { 4, 0x04, 0x1B, 0 }, // Deck 1 Load / Left Mouse
-    { 4, 0x08, 0x1C, 0 }, // Deck 2 Load / Right Mouse
-    { 4, 0x10, 0x1D, 0 }, // Deck 1 Source (auxiliary)
-    { 4, 0x20, 0x1E, 0 }, // Deck 2 Source (auxiliary)
+    { 4, 0x01, 0x19 }, // Deck 2 Monitor / PFL
+    { 4, 0x02, 0x1A }, // Deck 2 Master Tempo / Beatlock
+    { 4, 0x04, 0x1B }, // Deck 1 Load / Left Mouse
+    { 4, 0x08, 0x1C }, // Deck 2 Load / Right Mouse
+    { 4, 0x10, 0x1D }, // Deck 1 Source (auxiliary)
+    { 4, 0x20, 0x1E }, // Deck 2 Source (auxiliary)
 };
 
 // Continuous analog controls (0..255 -> 0..127)
@@ -310,10 +309,6 @@ private:
     uint8_t          prevReport_[64]{};
     int16_t          lastFaderRaw_[sizeof(kFaders) / sizeof(kFaders[0])]{};
     uint8_t          lastFaderCC_[sizeof(kFaders) / sizeof(kFaders[0])]{};
-
-    // Monitor (PFL) smart latch for djay Pro compatibility (CC 0x21 / 0x22)
-    bool             monitorLatch_[2]{false, false};
-    std::atomic<bool> hostDrivesPFLLED_[2]{false, false};
 
     // Control Panel companion state (written from CoreMIDI send thread, read on HID thread)
     std::atomic<uint8_t>  panelMode_{kPanelModeOff};
@@ -741,10 +736,6 @@ void HerculesMP3Driver::OnDeviceMatched(IOHIDDeviceRef device) {
     prevPanelOwnsJoystick_ = false;
     for (auto& v : lastFaderRaw_) v = -1;
     for (auto& v : lastFaderCC_)  v = 0xFF;
-    monitorLatch_[0] = false;
-    monitorLatch_[1] = false;
-    hostDrivesPFLLED_[0].store(false, std::memory_order_relaxed);
-    hostDrivesPFLLED_[1].store(false, std::memory_order_relaxed);
 
     {
         std::lock_guard<std::mutex> llock(ledMutex_);
@@ -910,25 +901,6 @@ void HerculesMP3Driver::OnInputReport(uint32_t reportID, const uint8_t* report, 
 
             EmitMIDICC(btn.cc, newPressed ? 0x7F : 0x00, pktList, curPkt, ts, outStatus);
             hasEvents = true;
-
-            // Smart Monitor / PFL compatibility for djay Pro (which expects held CC 33/34)
-            if (btn.monitorDeck != 0 && newPressed) {
-                int idx = btn.monitorDeck - 1;
-                monitorLatch_[idx] = !monitorLatch_[idx];
-                uint8_t djayCC = (idx == 0) ? 0x21 : 0x22;
-                EmitMIDICC(djayCC, monitorLatch_[idx] ? 0x7F : 0x00, pktList, curPkt, ts);
-
-                // If host app (like djay Pro) does not drive the PFL LED directly, mirror latch to hardware LED
-                if (!hostDrivesPFLLED_[idx].load(std::memory_order_relaxed)) {
-                    uint8_t mask = (idx == 0) ? 0x02 : 0x04;
-                    {
-                        std::lock_guard<std::mutex> lock(ledMutex_);
-                        if (monitorLatch_[idx]) solidLEDs_[1] |= mask;
-                        else                    solidLEDs_[1] &= static_cast<uint8_t>(~mask);
-                    }
-                    ScheduleLEDFlush();
-                }
-            }
         }
     }
 
@@ -1083,15 +1055,6 @@ void HerculesMP3Driver::ApplyMIDILEDMessage(uint8_t status, uint8_t d1, uint8_t 
     // Solid Play LED clears software blink for that deck
     if (d1 == 0x08) playBlinkEnabled_[0] = false;
     if (d1 == 0x02) playBlinkEnabled_[1] = false;
-
-    // Track if host software explicitly drives PFL LEDs
-    if (d1 == 0x7E || d1 == 0x15 || d1 == 0x21) {
-        hostDrivesPFLLED_[0].store(true, std::memory_order_relaxed);
-        monitorLatch_[0] = on;
-    } else if (d1 == 0x7D || d1 == 0x19 || d1 == 0x22) {
-        hostDrivesPFLLED_[1].store(true, std::memory_order_relaxed);
-        monitorLatch_[1] = on;
-    }
 
     LEDTarget target = LookupLED(d1);
     if (!target.valid) return;

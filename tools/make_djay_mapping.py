@@ -34,7 +34,8 @@ with open(src, "rb") as f:
 m.pop("customClassName", None)
 
 # Replace the built-in unlayered deck buttons 1-3 (CC 13-18) with native 3-layer bindings,
-# and add two-way LED output on Monitor / PFL (CC 33-34).
+# and remap legacy held Monitor / PFL entries (CC 33-34) onto the real hardware Monitor
+# button CCs (CC 21 / CC 25) as standard native toggles with two-way LED feedback.
 REPLACED_BUTTON_CCS = {13, 14, 15, 16, 17, 18}
 controls = []
 for c in m.get("controls", []):
@@ -42,8 +43,10 @@ for c in m.get("controls", []):
         cc = c.get("midiData")
         if cc in REPLACED_BUTTON_CCS:
             continue
-        if cc in (33, 34) and "output" not in c:
+        if cc in (33, 34):
             c = dict(c)
+            c["midiData"] = 21 if cc == 33 else 25
+            c.pop("buttonMode", None)
             c["output"] = {}
     controls.append(c)
 

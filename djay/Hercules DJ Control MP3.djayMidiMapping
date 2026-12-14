@@ -411,8 +411,6 @@
 			<integer>3</integer>
 		</dict>
 		<dict>
-			<key>buttonMode</key>
-			<string>hold</string>
 			<key>controlType</key>
 			<string>button</string>
 			<key>keyPath</key>
@@ -420,15 +418,13 @@
 			<key>midiChannel</key>
 			<integer>0</integer>
 			<key>midiData</key>
-			<integer>33</integer>
+			<integer>21</integer>
 			<key>midiMessageType</key>
 			<integer>3</integer>
 			<key>output</key>
 			<dict/>
 		</dict>
 		<dict>
-			<key>buttonMode</key>
-			<string>hold</string>
 			<key>controlType</key>
 			<string>button</string>
 			<key>keyPath</key>
@@ -436,7 +432,7 @@
 			<key>midiChannel</key>
 			<integer>0</integer>
 			<key>midiData</key>
-			<integer>34</integer>
+			<integer>25</integer>
 			<key>midiMessageType</key>
 			<integer>3</integer>
 			<key>output</key>

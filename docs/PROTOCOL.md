@@ -39,11 +39,11 @@ This document describes the USB HID report layout and official Hercules MIDI Con
 | 3 | `0x02` | Deck 2 | Button 3 (Loop) | `0x12` / 18 | |
 | 3 | `0x04` | Deck 1 | Pitch Bend + | `0x13` / 19 | |
 | 3 | `0x08` | Deck 1 | Pitch Bend - | `0x14` / 20 | |
-| 3 | `0x10` | Deck 1 | Monitor / PFL | `0x15` / 21 | Also toggles latch on CC `0x21` (33) for djay Pro |
+| 3 | `0x10` | Deck 1 | Monitor / PFL | `0x15` / 21 | |
 | 3 | `0x20` | Deck 1 | Master Tempo / Beatlock | `0x16` / 22 | |
 | 3 | `0x40` | Deck 2 | Pitch Bend + | `0x17` / 23 | |
 | 3 | `0x80` | Deck 2 | Pitch Bend - | `0x18` / 24 | |
-| 4 | `0x01` | Deck 2 | Monitor / PFL | `0x19` / 25 | Also toggles latch on CC `0x22` (34) for djay Pro |
+| 4 | `0x01` | Deck 2 | Monitor / PFL | `0x19` / 25 | |
 | 4 | `0x02` | Deck 2 | Master Tempo / Beatlock | `0x1A` / 26 | |
 | 4 | `0x04` | Deck 1 | Load / Left Mouse | `0x1B` / 27 | |
 | 4 | `0x08` | Deck 2 | Load / Right Mouse | `0x1C` / 28 | |
@@ -96,9 +96,9 @@ This document describes the USB HID report layout and official Hercules MIDI Con
 | Deck 2 | Monitor / PFL | `0x7D` / 125 | `0x19`, `0x22` | `(1, 0x04)` |
 | All | All Off | `0x7F` / 127 (val `0`) | | Clears all LEDs & blinks |
 
-### Smart Monitor / PFL LED Behavior
+### Monitor / PFL LED Feedback
 
-`djay Pro`'s built-in mapping expects held toggle CCs (`0x21` / `0x22`) for Monitor A/B and does not transmit explicit PFL LED feedback. The driver automatically mirrors the internal PFL latch to the Deck 1 / Deck 2 Monitor LEDs unless and until the host application sends explicit PFL LED commands (e.g., VirtualDJ or Mixxx sending `0x7E` / `0x7D`).
+The driver accepts the official Hercules PFL LED CCs (`0x7E` / `0x7D`, used by VirtualDJ and Mixxx), the physical button CCs (`0x15` / `0x19`, used by `djay/Hercules DJ Control MP3.djayMidiMapping`), and legacy aliases (`0x21` / `0x22`) to drive the Deck 1 and Deck 2 Monitor LEDs. Each physical Monitor / PFL button emits only its single hardware CC (`0x15` / `0x19`).
 
 ### USB Output Pacing
 
