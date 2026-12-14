@@ -34,8 +34,9 @@ with open(src, "rb") as f:
 m.pop("customClassName", None)
 
 # Replace the built-in unlayered deck buttons 1-3 (CC 13-18) with native 3-layer bindings,
-# and remap legacy held Monitor / PFL entries (CC 33-34) onto the real hardware Monitor
-# button CCs (CC 21 / CC 25) as standard native toggles with two-way LED feedback.
+# remap legacy held Monitor / PFL entries (CC 33-34) onto the real hardware Monitor
+# button CCs (CC 21 / CC 25) as standard native toggles with two-way LED feedback, and
+# drop static sync LED output on Auto Beat (CC 10 / CC 4) so per-deck monoMeter can pulse them.
 REPLACED_BUTTON_CCS = {13, 14, 15, 16, 17, 18}
 controls = []
 for c in m.get("controls", []):
@@ -48,6 +49,9 @@ for c in m.get("controls", []):
             c["midiData"] = 21 if cc == 33 else 25
             c.pop("buttonMode", None)
             c["output"] = {}
+        elif cc in (10, 4) and "output" in c:
+            c = dict(c)
+            c.pop("output", None)
     controls.append(c)
 
 
@@ -158,6 +162,20 @@ for deck, mod, mode_cc, (cc_b1, cc_b2, cc_b3), (cc_half, cc_loop, cc_dbl), (led_
     outputs.extend(mode_led_outputs(mod, 0, led_fx))
     outputs.extend(mode_led_outputs(mod, 1, led_cue))
     outputs.extend(mode_led_outputs(mod, 2, led_loop))
+
+# Per-deck audio-reactive pulse on the Auto Beat LEDs (Deck 1 = CC 10, Deck 2 = CC 4).
+# Uses range 0..126 so 127 remains reserved for binary solid-on from other DJ apps,
+# allowing the driver's adaptive peak detector to flash cleanly on kicks/beats.
+for deck, sync_cc in ((1, 10), (2, 4)):
+    outputs.append({
+        "controlType": "control",
+        "keyPath": f"turntable{deck}.monoMeter",
+        "midiChannel": 0,
+        "midiData": sync_cc,
+        "midiMaxValue": 126,
+        "midiMessageType": 3,
+        "midiMinValue": 0,
+    })
 
 m["controls"] = controls
 m["outputs"] = outputs

@@ -127,8 +127,6 @@
 			<integer>10</integer>
 			<key>midiMessageType</key>
 			<integer>3</integer>
-			<key>output</key>
-			<dict/>
 		</dict>
 		<dict>
 			<key>keyPath</key>
@@ -277,8 +275,6 @@
 			<integer>4</integer>
 			<key>midiMessageType</key>
 			<integer>3</integer>
-			<key>output</key>
-			<dict/>
 		</dict>
 		<dict>
 			<key>keyPath</key>
@@ -1132,6 +1128,38 @@
 			<integer>18</integer>
 			<key>midiMaxValue</key>
 			<integer>0</integer>
+			<key>midiMessageType</key>
+			<integer>3</integer>
+			<key>midiMinValue</key>
+			<integer>0</integer>
+		</dict>
+		<dict>
+			<key>controlType</key>
+			<string>control</string>
+			<key>keyPath</key>
+			<string>turntable1.monoMeter</string>
+			<key>midiChannel</key>
+			<integer>0</integer>
+			<key>midiData</key>
+			<integer>10</integer>
+			<key>midiMaxValue</key>
+			<integer>126</integer>
+			<key>midiMessageType</key>
+			<integer>3</integer>
+			<key>midiMinValue</key>
+			<integer>0</integer>
+		</dict>
+		<dict>
+			<key>controlType</key>
+			<string>control</string>
+			<key>keyPath</key>
+			<string>turntable2.monoMeter</string>
+			<key>midiChannel</key>
+			<integer>0</integer>
+			<key>midiData</key>
+			<integer>4</integer>
+			<key>midiMaxValue</key>
+			<integer>126</integer>
 			<key>midiMessageType</key>
 			<integer>3</integer>
 			<key>midiMinValue</key>

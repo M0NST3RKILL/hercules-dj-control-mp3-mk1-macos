@@ -100,6 +100,10 @@ This document describes the USB HID report layout and official Hercules MIDI Con
 
 The driver accepts the official Hercules PFL LED CCs (`0x7E` / `0x7D`, used by VirtualDJ and Mixxx), the physical button CCs (`0x15` / `0x19`, used by `djay/Hercules DJ Control MP3.djayMidiMapping`), and legacy aliases (`0x21` / `0x22`) to drive the Deck 1 and Deck 2 Monitor LEDs. Each physical Monitor / PFL button emits only its single hardware CC (`0x15` / `0x19`).
 
+### Audio-Reactive Auto Beat LED Pulse
+
+Standard binary hosts (VirtualDJ, Mixxx, `test_leds`) send `0` (off) or `127` (solid on) on the Auto Beat LEDs (`0x0A` Deck 1, `0x04` Deck 2). When a host streams continuous per-deck audio meter values in `1..126` (used by `djay/Hercules DJ Control MP3.djayMidiMapping` via `turntable1.monoMeter` / `turntable2.monoMeter`), the driver runs a per-deck adaptive peak detector so the 1-bit Auto Beat LED pulses cleanly on kicks and transients at any volume.
+
 ### USB Output Pacing
 
 Incoming CoreMIDI LED packets arrive on CoreMIDI's real-time thread and are never written directly to USB. Instead, LED bitmask changes are coalesced onto a dedicated serial GCD queue and paced to at least `8 ms` between HID output reports so the controller's USB 1.1 firmware never drops frames during burst updates.

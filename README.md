@@ -90,6 +90,7 @@ If you haven't launched VirtualDJ on this Mac yet (so `~/Library/Application Sup
 1. Plug in your controller and launch **djay Pro**.
 2. Open **Settings → MIDI Devices → Hercules DJ Control MP3** and select the installed **Hercules DJ Control MP3** mapping (installed automatically into `~/Music/djay/MIDI Mappings/` by `./install.sh`).
 3. **Mode Select** natively switches each deck independently between **FX** (FX 1–3), **Cue** (Hot Cues 1–3), and **Loop** (Loop Half / On-Off / Double), updating both djay Pro's pad mode panel and the controller's FX / Cue / Loop LEDs — no Control Panel switch required.
+4. **Auto Beat LEDs** pulse per deck with the audio peaks (`turntable1.monoMeter` / `turntable2.monoMeter`) via the driver's adaptive peak detector, while pressing **Auto Beat** still triggers BPM Sync.
 
 > **Tip:** Make sure no other HID utility (such as Mixxx's direct HID mode or custom Python HID scripts) is holding the controller at the same time.
 

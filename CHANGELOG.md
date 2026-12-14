@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Per-deck audio-reactive Auto Beat LED pulse (djay Pro)**: `djay/Hercules DJ Control MP3.djayMidiMapping` streams `turntable1.monoMeter` / `turntable2.monoMeter` (`0..126`) to the Auto Beat LEDs (`CC 10` / `CC 4`), and `HerculesMP3Driver.mm` runs a per-deck adaptive peak detector for values `1..126` so the LEDs pulse cleanly on kicks/beats at any volume while keeping `0` / `127` binary compatibility for VirtualDJ, Mixxx, and `test_leds`.
+
 ## [1.2.0] - 2026-12-14
 
 ### Fixed

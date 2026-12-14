@@ -326,6 +326,8 @@ private:
     uint8_t          lastSentLEDs_[3]{0xFF, 0xFF, 0xFF};
     bool             playBlinkEnabled_[2]{false, false};
     bool             blinkPhaseOn_{false};
+    float            meterAvg_[2]{0.0f, 0.0f};
+    bool             meterLedOn_[2]{false, false};
     bool             ledFlushScheduled_{false};
     bool             ledForceSend_{false};
     uint64_t         lastLEDWriteNs_{0};
@@ -741,6 +743,8 @@ void HerculesMP3Driver::OnDeviceMatched(IOHIDDeviceRef device) {
         std::lock_guard<std::mutex> llock(ledMutex_);
         solidLEDs_[0] = solidLEDs_[1] = solidLEDs_[2] = 0;
         playBlinkEnabled_[0] = playBlinkEnabled_[1] = false;
+        meterAvg_[0] = meterAvg_[1] = 0.0f;
+        meterLedOn_[0] = meterLedOn_[1] = false;
         lastSentLEDs_[0] = lastSentLEDs_[1] = lastSentLEDs_[2] = 0xFF;
     }
 
@@ -1036,6 +1040,8 @@ void HerculesMP3Driver::ApplyMIDILEDMessage(uint8_t status, uint8_t d1, uint8_t 
     if (isCC && d1 == 0x7F && !on) {
         solidLEDs_[0] = solidLEDs_[1] = solidLEDs_[2] = 0;
         playBlinkEnabled_[0] = playBlinkEnabled_[1] = false;
+        meterAvg_[0] = meterAvg_[1] = 0.0f;
+        meterLedOn_[0] = meterLedOn_[1] = false;
         ledForceSend_ = true;
         return;
     }
@@ -1055,6 +1061,35 @@ void HerculesMP3Driver::ApplyMIDILEDMessage(uint8_t status, uint8_t d1, uint8_t 
     // Solid Play LED clears software blink for that deck
     if (d1 == 0x08) playBlinkEnabled_[0] = false;
     if (d1 == 0x02) playBlinkEnabled_[1] = false;
+
+    // Auto Beat LEDs (0x0A Deck 1, 0x04 Deck 2):
+    // Standard binary hosts send 0 (off) or 127 (solid on). When a host streams continuous
+    // per-deck audio meter values in 1..126 (e.g. djay Pro turntableN.monoMeter), run a
+    // fast adaptive peak detector so the 1-bit LED pulses crisply on kicks/beats at any volume.
+    if (isCC && (d1 == 0x0A || d1 == 0x04)) {
+        const int deck = (d1 == 0x0A) ? 0 : 1;
+        if (d2 == 0 || d2 == 127) {
+            meterAvg_[deck] = 0.0f;
+            meterLedOn_[deck] = false;
+        } else {
+            const float val = static_cast<float>(d2);
+            float avg = meterAvg_[deck];
+            if (avg <= 0.0f) {
+                avg = val * 0.75f;
+            }
+            if (!meterLedOn_[deck]) {
+                if (val >= 10.0f && val > avg + 3.0f) {
+                    meterLedOn_[deck] = true;
+                }
+            } else {
+                if (val < 8.0f || val < avg + 0.5f) {
+                    meterLedOn_[deck] = false;
+                }
+            }
+            meterAvg_[deck] = avg * 0.86f + val * 0.14f;
+            on = meterLedOn_[deck];
+        }
+    }
 
     LEDTarget target = LookupLED(d1);
     if (!target.valid) return;
