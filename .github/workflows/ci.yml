@@ -28,3 +28,6 @@ jobs:
           lipo -info build/inspect_midi | grep -q "x86_64"
           lipo -info build/test_leds | grep -q "arm64"
           lipo -info build/test_leds | grep -q "x86_64"
+          lipo -info build/HerculesDJControlPanel.app/Contents/MacOS/HerculesDJControlPanel | grep -q "arm64"
+          lipo -info build/HerculesDJControlPanel.app/Contents/MacOS/HerculesDJControlPanel | grep -q "x86_64"
+          lipo -info build/monitor_midi | grep -q "arm64"

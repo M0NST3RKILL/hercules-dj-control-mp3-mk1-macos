@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 BUNDLE_NAME="HerculesDJControlMP3.plugin"
+APP_NAME="Hercules DJ Control Panel.app"
+APP_INSTALL_DIR="$HOME/Applications"
 INSTALL_DIR="$HOME/Library/Audio/MIDI Drivers"
 VDJ_DIR="$HOME/Library/Application Support/VirtualDJ"
 FORCE_VDJ=0
@@ -32,10 +34,12 @@ done
 if [ -d "$SCRIPT_DIR/$BUNDLE_NAME" ]; then
   echo "Installing prebuilt $BUNDLE_NAME..."
   BUNDLE_SRC="$SCRIPT_DIR/$BUNDLE_NAME"
+  APP_SRC="$SCRIPT_DIR/$APP_NAME"
 else
   echo "Building from source..."
-  make all tools
+  make all tools panel
   BUNDLE_SRC="$SCRIPT_DIR/build/$BUNDLE_NAME"
+  APP_SRC="$SCRIPT_DIR/build/HerculesDJControlPanel.app"
 fi
 
 mkdir -p "$INSTALL_DIR"
@@ -48,6 +52,16 @@ if [ -d "$SCRIPT_DIR/tools" ]; then
   xattr -dr com.apple.quarantine "$SCRIPT_DIR/tools" 2>/dev/null || true
 fi
 echo "Installed CoreMIDI driver to $INSTALL_DIR/$BUNDLE_NAME"
+
+# Control Panel companion app (mouse / library mode for the joystick + LOAD buttons)
+if [ -d "${APP_SRC:-}" ]; then
+  osascript -e 'tell application id "io.github.m0nst3rkill.hercules-djcontrol-mp3.panel" to quit' >/dev/null 2>&1 || true
+  mkdir -p "$APP_INSTALL_DIR"
+  rm -rf "$APP_INSTALL_DIR/$APP_NAME"
+  cp -R "$APP_SRC" "$APP_INSTALL_DIR/$APP_NAME"
+  xattr -dr com.apple.quarantine "$APP_INSTALL_DIR/$APP_NAME" 2>/dev/null || true
+  echo "Installed Control Panel to $APP_INSTALL_DIR/$APP_NAME"
+fi
 
 if [ "$FORCE_VDJ" -eq 1 ] || [ -d "$VDJ_DIR" ]; then
   if [ -d "$SCRIPT_DIR/virtualdj" ]; then
@@ -66,3 +80,6 @@ killall MIDIServer 2>/dev/null || true
 echo ""
 echo "Hercules DJ Control MP3 (Mk1) CoreMIDI Driver installed!"
 echo "Plug in your controller via USB and launch VirtualDJ, djay Pro, or any CoreMIDI app."
+if [ -d "$APP_INSTALL_DIR/$APP_NAME" ]; then
+  echo "Open '$APP_NAME' (in ~/Applications) to switch the joystick between Off / Mouse / Library mode."
+fi

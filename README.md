@@ -18,6 +18,7 @@ It replaces Hercules's discontinued legacy macOS driver with a clean, user-space
 - **Ready-to-Use VirtualDJ Integration**: Includes a Device Definition (`force-Hercules DJ Control MP3.xml`) and Default Mapper (`Hercules DJ Control MP3 - Default.xml`) with all controls, per-deck 3-layer modes (FX / Hot Cue / Loop), and full 16-LED feedback.
 - **djay Pro Built-In Mapping Compatibility**: Exposes the exact `USBVendorProduct` (`116969473`), CoreMIDI display name (`DJ Control MP3 Port 1`), and Monitor/PFL latch behavior expected by djay Pro's built-in `Hercules DJ Control MP3` profile.
 - **Vintage Potentiometer Jitter Filter**: 8-to-7-bit scaling with 1-LSB hysteresis so aging EQ knobs and volume/crossfader sliders stay rock-steady when untouched, plus a center deadzone on the mini-joystick.
+- **Control Panel (menu-bar app)**: A small companion app, **Hercules DJ Control Panel**, lets you choose what the mini-joystick and the two LOAD buttons do — **Off** (pass everything to the DJ software), **Mouse** (joystick moves the pointer, **LOAD A = left click, LOAD B = right click**), or **Library** (joystick browses the song library with the arrow keys). Mouse behaviour is never forced on you: leave it on **Off** and the driver behaves exactly as before.
 - **Universal Binary**: Supports both Apple Silicon (`arm64`) and Intel (`x86_64`) Macs on macOS 12 Monterey and newer.
 
 ---
@@ -27,7 +28,7 @@ It replaces Hercules's discontinued legacy macOS driver with a clean, user-space
 | Software | Status | Notes |
 | --- | --- | --- |
 | **VirtualDJ** | ✅ Verified | Tested on macOS 15 Sequoia (Apple Silicon). Auto-detected via included XMLs with all controls & 16 LEDs. |
-| **djay Pro** | 🧪 Supported (Testing Welcome) | Exposes exact CoreMIDI `USBVendorProduct` and endpoint naming for djay Pro's built-in mapping. Feedback welcome in Issues! |
+| **djay Pro** | ✅ Verified | Works with djay Pro's built-in `Hercules DJ Control MP3` mapping (exact CoreMIDI `USBVendorProduct` and endpoint naming, Monitor/PFL latch). |
 | **Mixxx / Logic / Ableton / Other DAWs** | 🧪 Standard CoreMIDI | Exposes standard Channel 1 MIDI CCs (see [docs/PROTOCOL.md](docs/PROTOCOL.md)). |
 
 ---
@@ -72,6 +73,7 @@ If you haven't launched VirtualDJ on this Mac yet (so `~/Library/Application Sup
 - **CoreMIDI Driver**: `~/Library/Audio/MIDI Drivers/HerculesDJControlMP3.plugin`
 - **VirtualDJ Device Definition**: `~/Library/Application Support/VirtualDJ/Devices/force-Hercules DJ Control MP3.xml`
 - **VirtualDJ Default Mapper**: `~/Library/Application Support/VirtualDJ/Mappers/Hercules DJ Control MP3 - Default.xml`
+- **Control Panel app**: `~/Applications/Hercules DJ Control Panel.app`
 
 ---
 
@@ -91,9 +93,41 @@ If you haven't launched VirtualDJ on this Mac yet (so `~/Library/Application Sup
 
 ---
 
+## Control Panel (Mouse / Library mode)
+
+Open **Hercules DJ Control Panel** from `~/Applications` (it lives in the menu bar, so you can also switch modes from the menu-bar icon without opening the window).
+
+| Mode | Mini-joystick | LOAD A (Deck 1) | LOAD B (Deck 2) |
+| --- | --- | --- | --- |
+| **Off** *(default)* | Sent to your DJ software as usual | Sent to your DJ software | Sent to your DJ software |
+| **Mouse** | Moves the mouse pointer (speed adjustable) | **Left click** (hold to drag, double-click works) | **Right click** |
+| **Library** | Up / Down / Left / Right arrow keys with auto-repeat — scroll the song library | Sent to your DJ software (loads the selected track into deck A) | Sent to your DJ software (deck B) |
+
+Notes:
+
+- **Accessibility permission** — to move the pointer or press keys, macOS requires you to allow the panel under **System Settings → Privacy & Security → Accessibility**. The panel shows the current status and has a button that takes you there. Because releases are ad-hoc signed, macOS may ask you to allow the panel again after you update it (remove the old entry, then re-add it).
+- **Library mode** sends arrow keys to whichever app is in front, so click the song library in djay Pro / VirtualDJ once so it has keyboard focus. Use **Invert joystick up / down** if your stick feels backwards.
+- While the panel is running in Mouse or Library mode, the driver withholds the joystick (and, in Mouse mode, the LOAD buttons) from the DJ software, so you never get a double action. If you quit the panel (or it crashes) the driver switches back to **Off** by itself within ~3 seconds.
+- The panel can also start automatically at login (tick **Start Control Panel at login**, macOS 13+) and remembers your mode and speeds.
+- A **Live monitor** in the window shows the joystick position and LOAD buttons, which is handy to check your controller is alive.
+
+### Cue / Loop layers in djay Pro
+
+The controller's three buttons per deck always send the same codes whichever mode LED is lit, and djay Pro's built-in mapping binds them to **FX 1, FX 2 and Censor** — so Cue and Loop can't be reached there (VirtualDJ's mapper, included here, handles the layers itself). To get hot cues and loops in djay Pro:
+
+1. In the Control Panel, tick **Cue / Loop layers**.
+2. In djay Pro open **Settings → MIDI**, pick the Hercules DJ Control MP3 and **import** `djay/Hercules DJ Control MP3 (Cue-Loop Layers).djayMidiMapping` (it's in the release zip and in this repo), then select it as the mapping.
+3. **Mode Select** now cycles each deck **FX → Cue → Loop** (the mode LED follows): in **Cue** the three buttons trigger **hot cues 1 / 2 / 3**; in **Loop** they are **loop halve / loop on-off / loop double**. FX is unchanged.
+
+Leave the option off for VirtualDJ and Mixxx.
+
+Details of how the driver and the panel talk to each other are in [docs/PROTOCOL.md](docs/PROTOCOL.md#control-panel-protocol).
+
+---
+
 ## Diagnostics & Troubleshooting
 
-After building from source (or inside the release `tools/` folder), two CLI utilities are available:
+After building from source (or inside the release `tools/` folder), these CLI utilities are available (`./build/monitor_midi` prints every message the controller sends — handy to see which button sends which CC):
 
 ```bash
 # 1. Inspect CoreMIDI devices, USBVendorProduct, DisplayName, and Online/Offline state
@@ -129,7 +163,7 @@ log stream --info --predicate 'subsystem == "io.github.m0nst3rkill.hercules-djco
 ./uninstall.sh
 ```
 
-This removes the CoreMIDI `.plugin`, removes the VirtualDJ XML files, and restarts `MIDIServer`.
+This removes the CoreMIDI `.plugin`, the Control Panel app, the VirtualDJ XML files, and restarts `MIDIServer`.
 
 ---
 
